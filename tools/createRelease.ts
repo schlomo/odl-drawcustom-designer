@@ -155,10 +155,13 @@ export interface PlanReleaseReconcileInput {
 /**
  * Decide how to repair an `already-released` tag (Copilot review, PR #183).
  *
- * `gh release create` is **not atomic**: it creates the tag and the release,
- * then uploads the assets one at a time. If an upload dies, the tag exists
- * and is reachable from HEAD, so the next run's `tools/releaseVersion.ts`
- * reports `already-released` — and if this script simply exited there, the
+ * `gh release create` uploads into a draft and publishes (creating the tag)
+ * only after every asset uploaded, deleting the draft on failure — so a
+ * failed creation normally leaves no tag. A published release can still be
+ * missing an asset (deleted by hand, created by older tooling, a run killed
+ * after publish); its tag is reachable from HEAD, so the next run's
+ * `tools/releaseVersion.ts` reports `already-released` — and if this
+ * script simply exited there, the
  * GitHub release would stay permanently incomplete while npm and Pages
  * proceeded. npm reconciles itself against the registry; the release needs
  * this.
@@ -201,9 +204,9 @@ export function planReleaseReconcile(input: PlanReleaseReconcileInput): Reconcil
     const recorded = recordedChecksums[name]
     if (recorded !== undefined && recorded.trim() !== fresh.trim()) {
       throw new Error(
-        `Release ${tag}'s ${name} does not match this run's freshly built checksum — the release asset says ` +
-          `"${recorded.trim()}" but the rebuild produced "${fresh.trim()}". build:lib is byte-reproducible at a ` +
-          `fixed APP_VERSION, so this is a real anomaly (a moved tag, a different toolchain, a hand-edited ` +
+        `Release ${tag}'s ${name.replace(/\.sha256$/, '')} differs from this run's rebuild — its checksum asset ` +
+          `${name} says "${recorded.trim()}" but the rebuild produced "${fresh.trim()}". The release assets are ` +
+          `byte-reproducible at a fixed APP_VERSION, so this is a real anomaly (a moved tag, a different toolchain, a hand-edited ` +
           `asset). Refusing to overwrite published bytes — investigate before retrying.`,
       )
     }
@@ -292,10 +295,9 @@ if (import.meta.main) {
 
   if (!createRelease) {
     // `already-released` (tools/releaseVersion.ts): HEAD is this tag. NOT a
-    // plain exit — `gh release create` is not atomic (it creates the tag,
-    // then uploads assets one by one), so a run that died mid-upload leaves
-    // a tag whose release is incomplete, and every later run would classify
-    // it as already-released. Reconcile instead: read back what the release
+    // plain exit — a published release can be missing an asset (hand
+    // edits, older tooling, a run killed after publish), and every later
+    // run would classify its tag as already-released. Reconcile instead: read back what the release
     // carries and upload whatever is missing. See planReleaseReconcile above
     // for the three rulings this implements.
     console.log(`${tag} is already released — reconciling its assets...`)

@@ -183,8 +183,9 @@ describe('planReleaseReconcile', () => {
     )
   })
 
-  // A release cut before the integration zip existed, or one whose upload
-  // died after the library assets: re-running the job adds the zip.
+  // `gh release create` never publishes a release with missing assets (it
+  // uploads into a draft), so this is a published release whose zip was
+  // deleted or replaced by hand: re-running the job adds it back.
   it('uploads the integration zip when it is the only thing missing', () => {
     const decision = planReleaseReconcile({
       tag: 'v3.4.2',
@@ -206,7 +207,7 @@ describe('planReleaseReconcile', () => {
         freshChecksums: fresh,
         recordedChecksums: { ...fresh, 'odl_designer.zip.sha256': 'DIFFERENT  odl_designer.zip\n' },
       }),
-    ).toThrow(/odl_designer\.zip\.sha256/)
+    ).toThrow(/v3\.4\.2's odl_designer\.zip differs from this run's rebuild.*odl_designer\.zip\.sha256/)
   })
 
   it('uploads everything when the tag exists but the release carries no assets at all', () => {
