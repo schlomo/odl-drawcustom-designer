@@ -25,10 +25,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 import functools
+from importlib import resources
 import io
 import logging
 import os
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Any
 
 from homeassistant.auth.models import User
@@ -218,6 +219,18 @@ def virtual_config(width: int, height: int, color_scheme: int) -> GlobalConfig:
 FONT_KEYS = frozenset({"font", "font_name"})
 
 
+# odl-renderer's own fonts, the last place its name search looks
+# (`fonts.FontManager._load_font`: `ppb` and `ppb.ttf` both mean ppb.ttf).
+_BUILT_IN_FONT_DIR = resources.files("odl_renderer") / "assets"
+BUILT_IN_FONTS = ("ppb", "rbm")
+
+
+def is_built_in_font(name: str) -> bool:
+    """Return whether odl-renderer would load `name` from its bundled fonts."""
+    file_name = name if name.endswith((".ttf", ".otf")) else f"{name}.ttf"
+    return "/" not in file_name and (_BUILT_IN_FONT_DIR / file_name).is_file()
+
+
 def vet_fonts(
     hass: HomeAssistant, payload: Any, *, is_admin: bool
 ) -> tuple[Any, frozenset[str]]:
@@ -234,11 +247,25 @@ def vet_fonts(
     vetted_paths: set[str] = set()
 
     def vet_font(value: str) -> str:
-        path = Path(value) if os.path.isabs(value) else find_font(search_dirs, value)
+        if os.path.isabs(value):
+            path: Path | None = Path(value)
+        elif ".." in PurePath(value).parts:
+            raise SourceNotAllowedError("file", value)
+        else:
+            path = find_font(search_dirs, value)
         if path is None:
-            return value
+            if is_built_in_font(value):
+                return value
+            # Stock's send fails here too (odl-renderer raises); its message
+            # would show server paths, so say it without them.
+            raise RenderError(
+                f"font {value} not found in www/fonts, media/fonts or /media/fonts,"
+                f" and it is not a built-in font ({', '.join(BUILT_IN_FONTS)})"
+            )
         if not may_read_font(hass, str(path), is_admin=is_admin):
             raise SourceNotAllowedError("file", value)
+        if not path.is_file():
+            raise RenderError(f"font {value} not found")
         vetted_paths.add(str(path))
         return str(path)
 
