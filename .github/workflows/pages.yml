@@ -150,7 +150,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: home-assistant/actions/hassfest@master
+      # On a pull request the HACS action validates the PR's HEAD repository
+      # (hacs/integration action/action.py: pull_request.head.repo), so for a
+      # fork it would check the fork's description/issues/topics and fail for
+      # reasons the contributor cannot fix here. Same-repo PRs only; hassfest
+      # above still runs for forks.
       - uses: hacs/action@22.5.0
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         with:
           category: integration
 
