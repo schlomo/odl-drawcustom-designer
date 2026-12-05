@@ -30,7 +30,6 @@ import logging
 import os
 from pathlib import Path
 from typing import Any
-import urllib.parse
 
 from homeassistant.auth.models import User
 from homeassistant.auth.permissions.const import POLICY_READ
@@ -258,34 +257,54 @@ def vet_fonts(
     return vet(payload), frozenset(vetted_paths)
 
 
+# odl-renderer's data-URI parsing (media_loader._load_from_data_uri): only
+# base64, split at the first `;base64,`. Measuring any other way lets a
+# crafted URI reach the decoder unmeasured.
+_DATA_PREFIX = "data:"
+_BASE64_MARKER = ";base64,"
+
+
+def _shown(url: str) -> str:
+    return url if len(url) <= 80 else f"{url[:60]}…"
+
+
+def _measured_bytes(url: str) -> bytes | None:
+    """Return the bytes odl-renderer would decode for a data URI, else None."""
+    if not url.startswith(_DATA_PREFIX) or _BASE64_MARKER not in url:
+        return None  # not a data URI, or one the renderer refuses undecoded
+    return base64.b64decode(url.split(_BASE64_MARKER, 1)[1])
+
+
 def _source_size(
     hass: HomeAssistant, url: str, *, is_admin: bool
 ) -> tuple[int, int] | None:
-    """Read a dlimg source's size from its header only (blocking); None if unknown here."""
-    try:
-        if url.startswith("data:"):
-            header, _, data = url.partition(",")
-            raw = (
-                base64.b64decode(data)
-                if header.endswith(";base64")
-                else urllib.parse.unquote_to_bytes(data)
-            )
-            with PILImage.open(io.BytesIO(raw)) as img:
-                return img.size
-        # A file this user may not read is the renderer's refusal to report.
-        if url.startswith("/") and may_read_file(hass, url, is_admin=is_admin):
-            with PILImage.open(url) as img:
-                return img.size
-    except Exception:  # undecodable here: the renderer reports it
+    """Read the size of a source the renderer would decode (blocking).
+
+    None for a source the renderer does not decode here: a URL (fetched with
+    its own download cap), a file this user may not read (the renderer
+    refuses it), anything that is no image source at all (the renderer
+    refuses it). Raises when a decodable source's size cannot be read.
+    """
+    if url.startswith(_DATA_PREFIX):
+        if (raw := _measured_bytes(url)) is None:
+            return None
+        opened = io.BytesIO(raw)
+    elif url.startswith("/") and may_read_file(hass, url, is_admin=is_admin):
+        opened = url
+    else:
         return None
-    return None
+    with PILImage.open(opened) as img:
+        return img.size
 
 
 def check_source_sizes(hass: HomeAssistant, payload: Any, *, is_admin: bool) -> None:
     """Refuse a dlimg source above MAX_SOURCE_PIXELS before anything decodes it (blocking).
 
-    Remote URLs (administrators only) are fetched by the renderer, which caps
-    the download size; their decode is bounded by Pillow's own limit only.
+    Fails closed: a data URI or readable file whose size cannot be read from
+    its header is refused, never handed to the decoder. Remote URLs
+    (administrators only) are fetched by the renderer, which caps the
+    download at 32 MB; their decode is bounded by Pillow's own
+    decompression-bomb limit only.
     """
     for element in payload:
         if not isinstance(element, dict) or element.get("type") != "dlimg":
@@ -293,11 +312,16 @@ def check_source_sizes(hass: HomeAssistant, payload: Any, *, is_admin: bool) -> 
         url = element.get("url")
         if not isinstance(url, str):
             continue
-        size = _source_size(hass, url, is_admin=is_admin)
-        if size is not None and size[0] * size[1] > MAX_SOURCE_PIXELS:
-            shown = url if len(url) <= 80 else f"{url[:60]}…"
+        try:
+            size = _source_size(hass, url, is_admin=is_admin)
+        except Exception as err:  # any failure refuses the source
             raise RenderError(
-                f"image {shown} is {size[0]}x{size[1]} pixels; previews take at"
+                f"image {_shown(url)}: its size cannot be read, so the preview"
+                f" does not decode it ({type(err).__name__})"
+            ) from err
+        if size is not None and size[0] * size[1] > MAX_SOURCE_PIXELS:
+            raise RenderError(
+                f"image {_shown(url)} is {size[0]}x{size[1]} pixels; previews take at"
                 f" most {MAX_SOURCE_PIXELS:,} pixels per image -- scale it down"
             )
 
