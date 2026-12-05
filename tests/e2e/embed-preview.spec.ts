@@ -113,3 +113,17 @@ test('states a failed host render instead of falling back to the designer previe
   // A clear error, not a wrong image.
   await expect(previewImage(page)).toHaveCount(0)
 })
+
+test('wraps a long failure message inside the canvas area on a narrow page', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 700 })
+  await page.getByRole('button', { name: 'Simulate preview failure' }).click()
+  await previewToggle(page).click()
+
+  const area = page.getByTestId('display-preview-error')
+  const message = area.locator('p')
+  await expect(message).toContainText('preview-request-0123456789abcdef')
+  const [outer, inner] = await Promise.all([area.boundingBox(), message.boundingBox()])
+  expect(outer && inner).toBeTruthy()
+  expect(inner!.x).toBeGreaterThanOrEqual(outer!.x)
+  expect(inner!.x + inner!.width).toBeLessThanOrEqual(outer!.x + outer!.width + 0.5)
+})
