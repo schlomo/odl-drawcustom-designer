@@ -8,7 +8,8 @@ called "stock" below): it installs **beside** stock, does not modify it, and
 is not an official OpenDisplay product.
 
 Design record: [ADR-019](adr/ADR-019-ha-companion-integration.md). Packaging
-status for HACS / the Marketplace: [`marketplace.md`](marketplace.md).
+for the Marketplace (HACS) and the catalog: [`marketplace.md`](marketplace.md);
+the release zip: [`releasing.md`](releasing.md#home-assistant-integration-zip).
 
 ## Requirements
 
@@ -24,8 +25,66 @@ is installed" and a repair issue points here.
 
 ## Install
 
-There is no release download yet (it arrives with the packaging PR, see
-[`marketplace.md`](marketplace.md)). Until then, build from source:
+### From the Marketplace (Home Assistant 2026.11+)
+
+ODL Designer is not in the Marketplace catalog yet; add this repository as
+a **custom repository**. Every GitHub release carries the installable
+integration as `odl_designer.zip`, and the Marketplace installs that file.
+
+1. **Settings → Marketplace**. Adding a custom repository needs a GitHub
+   connection; if you have none, the Marketplace asks you to connect GitHub
+   first (it only reads public information).
+2. Open the **⋮** menu → **Custom repositories**, and add
+   `https://github.com/schlomo/odl-drawcustom-designer` with type
+   **Integration**. Or follow
+   [this My Home Assistant link](https://my.home-assistant.io/redirect/hacs_repository/?owner=schlomo&repository=odl-drawcustom-designer&category=integration),
+   which offers to add it.
+3. Open **ODL Designer** in the Marketplace and **Install** (the latest
+   version is preselected). Confirm the "install at your own risk" warning.
+4. Restart Home Assistant when the Marketplace asks for it.
+5. **Settings → Devices & services → Add integration → ODL Designer**.
+   There is nothing to configure. The "ODL Designer" panel appears in the
+   sidebar for every logged-in user.
+
+Older Home Assistant releases are not supported (`hacs.json` declares
+2026.11.0; the Marketplace refuses older ones). HACS 2.x on such a release
+reads the same `hacs.json` and zip, but is not tested.
+
+The repository's default branch is not installable: it is the source
+without the built panel (the Marketplace hides it, and asking for it fails
+"file not downloaded").
+
+### Updates
+
+**Every merge to this repository is a release, and every release is offered
+as an update** under **Settings → Updates** — including releases that only
+changed documentation or the build. The release notes say what changed;
+skip a version on its update entity if it does not concern you. After
+updating, restart when asked and reload the panel page. To go back, use
+**⋮ → Install another version** on ODL Designer in the Marketplace (the last
+30 releases are listed); restoring a backup is the safer way.
+
+### Uninstall
+
+1. **Settings → Devices & services → ODL Designer → ⋮ → Delete** (removes
+   the entry and the panel).
+2. In the Marketplace, open ODL Designer → **⋮ → Uninstall**, then restart.
+   Optionally remove the custom repository (**⋮ → Custom repositories**).
+
+Stock OpenDisplay, its devices and entities are not affected. Designs kept
+in the browser stay in that browser's storage until you clear it.
+
+### Manually
+
+Download `odl_designer.zip` from a
+[release](https://github.com/schlomo/odl-drawcustom-designer/releases) and
+unzip it into `<config>/custom_components/odl_designer/` (the zip holds the
+integration's files at its root, `manifest.json` among them). Check it with
+`shasum -a 256 -c odl_designer.zip.sha256` first. Restart, then add the
+integration as above. To remove, delete the integration entry, then that
+directory.
+
+### From source
 
 ```bash
 git clone https://github.com/schlomo/odl-drawcustom-designer
@@ -39,14 +98,8 @@ cp -R dist-ha/custom_components/odl_designer /path/to/config/custom_components/
 Copy `dist-ha/custom_components/odl_designer`, **not** the source directory
 `custom_components/odl_designer`: only the assembled directory contains the
 panel frontend. Setting up from the bare source fails with "… has no
-assembled panel".
-
-Restart Home Assistant, then **Settings → Devices & services → Add
-integration → ODL Designer**. There is nothing to configure. The "ODL
-Designer" panel appears in the sidebar for every logged-in user.
-
-To remove: delete the integration entry, then the
-`custom_components/odl_designer` directory. Stock is not affected.
+assembled panel". (`npm run build:ha` also writes `dist-ha/odl_designer.zip`,
+the same zip a release attaches, versioned `0.0.0` for a local build.)
 
 ## Using it
 
@@ -131,7 +184,7 @@ the designer into its own `opendisplay` integration):
 2. **Install stock** OpenDisplay (HACS: OpenDisplay, version 4.0.0 or newer)
    and restart. It uses the same `opendisplay` domain, so your existing
    config entries, devices and automations are picked up unchanged.
-3. **Install the companion** (above), restart, add **ODL Designer**.
+3. **Install the companion** ([Install](#install)), restart, add **ODL Designer**.
 
 The fork's own designer panel disappears with step 1; the companion's
 "ODL Designer" panel replaces it. Designs the fork's panel kept in the
@@ -153,4 +206,5 @@ here.
 | Display list empty | No stock config entry is loaded (device asleep and never cached, or entry disabled). |
 | "OpenDisplay entry '…' has no data['cached_state']['config']" | Stock entry exists but has not cached the device's config yet (let stock connect to the device once), or a newer stock release changed its layout (report it). |
 | Preview: "… is not allowed" | Add the directory/URL to `allowlist_external_dirs` / `allowlist_external_urls`. |
-| Setup fails "… has no assembled panel" | The source tree was copied instead of `dist-ha/…`. |
+| Setup fails "… has no assembled panel" | The source tree was copied instead of `dist-ha/…` or the release zip. |
+| Marketplace install fails "file not downloaded" | The release is seconds old and its zip is still uploading (retry), or its upload failed (report it; the maintainer re-runs the release job). |
