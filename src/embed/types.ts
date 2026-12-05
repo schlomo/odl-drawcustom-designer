@@ -490,6 +490,15 @@ export interface DesignerStatus {
   readonly payloadRevision: number
   /** How many elements are currently selected on the canvas. */
   readonly selectedElementCount: number
+  /**
+   * Whether this mount's work is being kept in the browser right now
+   * (`MountOptions.persistence`). `false` without the option, before the
+   * kept work has been read, and whenever the store cannot be read or
+   * written — the designer then shows a notice. A host can use it to warn
+   * before the page goes away while `lastEditAt` is set and this is `false`.
+   * Read-only: a change of it alone does not fire `onStatusChange`.
+   */
+  readonly persisting: boolean
 }
 
 /**

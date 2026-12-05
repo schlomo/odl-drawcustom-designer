@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import {
   applyPlotPropertyUpdate,
   normalizeImportedPayload,
@@ -738,6 +738,13 @@ export function useProjectState(
   useEffect(() => {
     persistenceRef.current = host.persistence
   }, [host.persistence])
+
+  // Whether a host-opted store is keeping the work right now, and its
+  // plain-language notice when it is not (`DesignerPersistence.notice`).
+  const persistenceNotice = useSyncExternalStore(
+    useCallback((listener: () => void) => host.persistence?.subscribe?.(listener) ?? (() => {}), [host.persistence]),
+    () => host.persistence?.notice?.() ?? null,
+  )
 
   // A debounced write that has not fired yet is the newest work. An embedding
   // host may destroy the mount at any moment (navigation): flush, never drop.
@@ -2171,6 +2178,8 @@ export function useProjectState(
   return {
     sessionName,
     setSessionName,
+    /** Why this mount's work is not being kept in the browser, or `null`. */
+    persistenceNotice,
     /**
      * What the imported payload had to have made explicit, or `null` — the
      * shell's one-time info notice (maintainer ruling: "we normalize y to 0

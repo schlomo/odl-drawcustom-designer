@@ -151,6 +151,7 @@ describe('MountHandle.getStatus()', () => {
       lastEditAt: null,
       payloadRevision: 0,
       selectedElementCount: 0,
+      persisting: false,
     })
   })
 
@@ -163,6 +164,7 @@ describe('MountHandle.getStatus()', () => {
       lastEditAt: null,
       payloadRevision: 0,
       selectedElementCount: 0,
+      persisting: false,
     })
   })
 

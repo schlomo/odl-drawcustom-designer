@@ -1,3 +1,4 @@
+import type { StatusMessage } from '../ui/lib/status-messages'
 import type { SessionWritePayload, StoredVariables } from '../storage'
 import type { AppBootstrap } from '../ui/bootstrap/appBootstrap'
 import type { MockData } from '../ui/preferences/mockStates'
@@ -163,6 +164,12 @@ export interface DesignerHost {
    */
   loadBootstrap(): AppBootstrap | Promise<AppBootstrap>
   /**
+   * What `MountHandle.getPayload()` reports while an asynchronous
+   * {@link loadBootstrap} is still loading: the document the host handed in,
+   * not an empty one. Absent: an empty document.
+   */
+  provisionalElements?(): DrawElement[]
+  /**
    * Subscribe to host-driven re-bootstraps; returns an unsubscribe called on
    * `destroy()`. Standalone uses it for same-tab `#d=` navigation; embedded
    * hosts replace state through `MountHandle` pushes instead.
@@ -223,6 +230,21 @@ export interface DesignerPersistence {
   writeSession(payload: SessionWritePayload): void
   writeMocks(mock: MockData): void
   writeVariables(variables: StoredVariables): void
+  /**
+   * Whether the work is currently being kept (`DesignerStatus.persisting`).
+   * Absent means always — the standalone adapter's writers.
+   */
+  isActive?(): boolean
+  /** A plain-language notice while the work is not being kept, else `null`. */
+  notice?(): StatusMessage | null
+  /** Called whenever {@link isActive} or {@link notice} may have changed. */
+  subscribe?(listener: () => void): () => void
+  /**
+   * Release whatever the writers hold, after the writes already started have
+   * settled. `mountDesigner` registers it in its one teardown list, so both
+   * `destroy()` and a failed mount run it — after the unmount flush.
+   */
+  close?(): Promise<void>
 }
 
 /**
