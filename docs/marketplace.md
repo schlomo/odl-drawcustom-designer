@@ -82,7 +82,17 @@ HACS [include](https://www.hacs.xyz/docs/publish/include/),
    `description` — and only `topics` failed ("The repository has no valid
    topics"). So `topics` joined `ignore` until the maintainer set repo
    topics (now done; `topics` and `brands` left `ignore`). Without `hacsjson` in `ignore` the action cannot pass — the check
-   exists to require the file — so turning it back on is PR 2's job. Note:
+   exists to require the file — so turning it back on is PR 2's job.
+   `integration_categories` passed with a warning ("The integration manifest
+   has no categories"): the manifest now declares
+   `"categories": ["diy_makers.boards_hardware"]`, the category Home
+   Assistant's own OpenDisplay integration uses. HACS validates it against
+   its `INTEGRATION_CATEGORIES` list (`hacs/integration`,
+   `custom_components/hacs/utils/validate.py`); hassfest accepts the key for
+   custom integrations (pattern `category` or `category.subcategory`, 1-3
+   entries) and only warns about an unknown one. Both pytest legs (HA
+   2026.11.0 and 2026.12.0) ship the category in
+   `homeassistant/generated/integration_categories.json`. Note:
    the `22.5.0` tag pins the action wrapper only; it pulls the
    `ghcr.io/hacs/action:main` image, so the checks themselves float.
 3. **`v`-prefixed tags.** This repo tags `vX.Y.Z`. No Marketplace/HACS page
