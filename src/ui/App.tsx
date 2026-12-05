@@ -16,6 +16,7 @@ import { StatusBanner } from './components/StatusBanner'
 import { YamlPanel } from './components/YamlPanel'
 import { remapSelectedIndex } from './editor/yamlElementsSync'
 import { collectKnownFontKeys } from './lib/known-font-keys'
+import { commitFocusedField, FieldDraftContext } from './lib/fieldDrafts'
 import { copyTextToClipboard } from './lib/export-download'
 import {
   CLEAR_ALL_INVALID_CONFIRM_MESSAGE,
@@ -197,6 +198,9 @@ export function App({ bootstrap, host }: AppProps) {
     importNormalization,
     persistenceNotice,
     isWorkPersisted,
+    reportFieldDraft,
+    flushPendingWrites,
+    persistLocally,
     dismissImportNormalization,
     nudgeSelectedElements,
     selectAllInRect,
@@ -230,6 +234,20 @@ export function App({ bootstrap, host }: AppProps) {
   useEffect(() => {
     elementsRef.current = elements
   }, [elements])
+
+  // A hidden page may never run another timer, or come back at all: commit
+  // what the focused field holds, then write the work away at once.
+  const appRootRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!persistLocally) return
+    const keepWhenHidden = () => {
+      if (document.visibilityState !== 'hidden') return
+      commitFocusedField(appRootRef.current)
+      flushPendingWrites()
+    }
+    document.addEventListener('visibilitychange', keepWhenHidden)
+    return () => document.removeEventListener('visibilitychange', keepWhenHidden)
+  }, [flushPendingWrites, persistLocally])
 
   // The one payload read the designer hands outward (issue #104, #108): the
   // pending YAML-editor debounce is flushed first, so a read never lags text
@@ -855,7 +873,8 @@ export function App({ bootstrap, host }: AppProps) {
   }
 
   return (
-    <div className={host.fill === 'viewport' ? shell.app : shell.appEmbedded}>
+    <FieldDraftContext.Provider value={reportFieldDraft}>
+    <div ref={appRootRef} className={host.fill === 'viewport' ? shell.app : shell.appEmbedded}>
       <header className={shell.header}>
         <div ref={headerRowRef} className="flex items-center gap-4">
           <div ref={headerBrandRef} className="flex shrink-0 items-center gap-2.5">
@@ -1073,5 +1092,6 @@ export function App({ bootstrap, host }: AppProps) {
         />
       </div>
     </div>
+    </FieldDraftContext.Provider>
   )
 }

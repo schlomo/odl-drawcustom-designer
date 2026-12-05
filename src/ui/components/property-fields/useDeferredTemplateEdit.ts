@@ -1,5 +1,6 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useContext, useEffect, useState } from 'react'
 import { hasTemplateSyntax, isTemplateStoredValue } from '../../../core'
+import { FieldDraftContext } from '../../lib/fieldDrafts'
 
 interface UseDeferredTemplateEditOptions {
   value: unknown
@@ -25,7 +26,18 @@ export function useDeferredTemplateEdit({
   const [draft, setDraft] = useState<string | null>(null)
 
   const inTemplateMode = storedTemplate || pendingTemplate
-  const displayValue = draft ?? (value == null ? '' : String(value))
+  const storedText = value == null ? '' : String(value)
+  const displayValue = draft ?? storedText
+
+  // An uncommitted draft is unsaved work: tell the shell while it differs
+  // from the stored value, and stop telling it once it is gone.
+  const reportDraft = useContext(FieldDraftContext)
+  const [token] = useState(() => ({}))
+  const dirty = draft !== null && draft !== storedText
+  useEffect(() => {
+    reportDraft?.(token, dirty)
+  }, [dirty, draft, reportDraft, token])
+  useEffect(() => () => reportDraft?.(token, false), [reportDraft, token])
 
   const beginTemplate = useCallback(
     (starter: string) => {

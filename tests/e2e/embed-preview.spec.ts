@@ -127,3 +127,21 @@ test('wraps a long failure message inside the canvas area on a narrow page', asy
   expect(inner!.x).toBeGreaterThanOrEqual(outer!.x)
   expect(inner!.x + inner!.width).toBeLessThanOrEqual(outer!.x + outer!.width + 0.5)
 })
+
+test('wraps a long missing-asset path inside the canvas column banner', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 700 })
+  // No `/` or `-`: browsers may break after those; a real path can still be one long run.
+  const name = 'a_very_long_picture_name_without_any_break_opportunity_0123456789abcdef_0123456789abcdef_0123456789abcdef.png'
+  await page.evaluate((url) => {
+    const handle = (window as unknown as { designerHandle: { setPayload(yaml: string): void } }).designerHandle
+    handle.setPayload(`- type: dlimg\n  url: ${url}\n  x: 0\n  y: 0\n  xsize: 20\n  ysize: 20\n`)
+  }, name)
+  const banner = page.locator('[role="status"]').filter({ hasText: 'Image not available' })
+  await expect(banner).toContainText(name)
+  // Error content naming the asset stays fully readable: nothing is wider
+  // than the banner that holds it, so the column's overflow clips nothing.
+  const overflow = await banner.evaluate((element) =>
+    [element, ...element.querySelectorAll('*')].some((node) => node.scrollWidth > node.clientWidth + 1),
+  )
+  expect(overflow).toBe(false)
+})

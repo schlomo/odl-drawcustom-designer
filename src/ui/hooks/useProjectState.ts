@@ -58,7 +58,7 @@ import { reorientCanvasSize, type CanvasRotation } from '../lib/canvas-orientati
 import type { DisplayConfig } from '../preferences/displayConfig'
 import type { MockEntityAttributes } from '../preferences/mockStates'
 import { isValidVariableName } from '../preferences/variables'
-import type { StoredVariables } from '../../storage'
+import type { SessionDisplayChoice, StoredVariables } from '../../storage'
 import { readSnapGridPrefs, writeSnapGridPrefs, type SnapGridPrefs } from '../preferences/snapGrid'
 import {
   readShowHiddenHintsPrefs,
@@ -187,6 +187,78 @@ function resolveActiveTargetId(
 }
 
 /**
+ * Where the display starts, given the display choice a host-opted store kept
+ * (`bootstrap.displayChoice`) and the targets on offer at mount.
+ *
+ * A kept choice counts as the user's own (ADR-018), so no single-target push
+ * adopts over it — but only once it can be honoured. A locked choice whose
+ * target is not on offer starts exactly as a mount without one would, and
+ * waits as `pendingChoice` for a push that offers it; the virtual display
+ * needs no target and is always honoured. The kept canvas's rotation is the
+ * user's, so a re-picked display is held that way round (issue #139).
+ */
+interface InitialDisplay {
+  canvas: CanvasConfig
+  hostDisplay: CanvasConfig | null
+  locked: boolean
+  selectedTarget: SelectedTarget | null
+  userChose: boolean
+  rotationOverridden: boolean
+  pendingChoice: SessionDisplayChoice | null
+}
+
+function heldDisplayCanvas(display: CanvasConfig, rotation: CanvasRotation): CanvasConfig {
+  return { ...display, ...reorientCanvasSize(display, rotation), rotation }
+}
+
+function resolveInitialDisplay(
+  bootstrap: AppBootstrap,
+  targets: readonly HostTarget[],
+): InitialDisplay {
+  const choice = bootstrap.displayChoice
+  const asWithoutChoice: InitialDisplay = {
+    canvas: choice && bootstrap.hostDisplay ? { ...bootstrap.hostDisplay } : bootstrap.canvas,
+    hostDisplay: bootstrap.hostDisplay ?? null,
+    locked: bootstrap.hostDisplay != null,
+    selectedTarget: autoAdoptedHostTarget(targets),
+    userChose: false,
+    rotationOverridden: false,
+    pendingChoice: null,
+  }
+  if (!choice) {
+    return asWithoutChoice
+  }
+  const target = choice.targetId === null ? null : findHostTarget(targets, choice.targetId)
+  const targetDisplay = target
+    ? displaySpecToCanvas(target.display, bootstrap.canvas.previewDitherMode)
+    : null
+  if (choice.locked) {
+    if (!target || !targetDisplay) {
+      return { ...asWithoutChoice, pendingChoice: choice }
+    }
+    const rotation = bootstrap.canvas.rotation
+    return {
+      canvas: heldDisplayCanvas(targetDisplay, rotation),
+      hostDisplay: targetDisplay,
+      locked: true,
+      selectedTarget: target,
+      userChose: true,
+      rotationOverridden: rotation !== targetDisplay.rotation,
+      pendingChoice: null,
+    }
+  }
+  return {
+    canvas: bootstrap.canvas,
+    hostDisplay: targetDisplay ?? (choice.targetId === null ? asWithoutChoice.hostDisplay : null),
+    locked: false,
+    selectedTarget: target ?? (choice.targetId === null ? asWithoutChoice.selectedTarget : null),
+    userChose: true,
+    rotationOverridden: false,
+    pendingChoice: target ? null : choice,
+  }
+}
+
+/**
  * `getStatus()`'s edit-tracking half (issue #133): the two fields
  * `commitElements`/`restoreSnapshot` maintain and `App` combines with
  * YAML-validity and selection state to build a {@link DesignerStatus}.
@@ -247,7 +319,10 @@ export function useProjectState(
   const [elements, setElements] = useState<DrawElement[]>(bootstrap.elements)
   const [selectedIndices, setSelectedIndices] = useState<number[]>([])
   const [selectionSource, setSelectionSource] = useState<SelectionSource>('ui')
-  const [canvas, setCanvas] = useState<CanvasConfig>(bootstrap.canvas)
+  const [initialDisplay] = useState(() =>
+    resolveInitialDisplay(bootstrap, host.targets ?? NO_HOST_TARGETS),
+  )
+  const [canvas, setCanvas] = useState<CanvasConfig>(initialDisplay.canvas)
   const [service, setService] = useState<ServiceOptions | undefined>(bootstrap.service)
   const [mockStates, setMockStates] = useState<HaMockContext['states']>(bootstrap.mockStates)
   const [mockAttributes, setMockAttributes] = useState<MockEntityAttributes>(
@@ -284,9 +359,7 @@ export function useProjectState(
   // Host-defined display (issue #70): the canvas config of the display target
   // the design is pinned to. Presence enables the display lock; re-locking
   // restores these values.
-  const [hostDisplay, setHostDisplay] = useState<CanvasConfig | null>(
-    bootstrap.hostDisplay ?? null,
-  )
+  const [hostDisplay, setHostDisplay] = useState<CanvasConfig | null>(initialDisplay.hostDisplay)
   // What an import had to make explicit (the flow-cursor gap, ADR-012 /
   // docs/spec/odl-gap-report.md). Seeded from the bootstrap — the share hash
   // and the host `payload` option both normalize on the way in — and replaced
@@ -296,7 +369,7 @@ export function useProjectState(
   )
   // An adopted host display starts locked — adopting a display and locking onto
   // it are one act (issue #70, issue #121). Unlocking is the user's move.
-  const [displayLocked, setDisplayLocked] = useState(bootstrap.hostDisplay != null)
+  const [displayLocked, setDisplayLocked] = useState(initialDisplay.locked)
   // Host-registered action buttons (issue #108, ADR-018). Seeded from the
   // adapter — the `actions` mount option is defined as an initial push, so it
   // must be on the first painted frame — and replaced wholesale by later
@@ -321,7 +394,7 @@ export function useProjectState(
   // mount option's half of that, and `applyTargets` does the same for a later
   // push. A list the user could choose between never selects anything.
   const [selectedTarget, setSelectedTarget] = useState<SelectedTarget | null>(
-    () => autoAdoptedHostTarget(host.targets ?? NO_HOST_TARGETS),
+    initialDisplay.selectedTarget,
   )
   const [assetRevision, setAssetRevision] = useState(0)
   const [snapGrid, setSnapGrid] = useState<SnapGridPrefs>(() => readSnapGridPrefs())
@@ -421,14 +494,32 @@ export function useProjectState(
   // cleared on every pick (including re-picking the same id), set on every
   // manual rotation change. A ref, not state: read only inside the push
   // appliers below and `selectDisplayTarget`, never a render dependency.
-  const rotationOverriddenSincePickRef = useRef(false)
+  const rotationOverriddenSincePickRef = useRef(initialDisplay.rotationOverridden)
   // Has the user made a display choice of their own — picked a target, picked
   // the virtual display, or worked the lock? Until they have, a single-target
   // push is adopted as "the display" (issue #121); afterwards nothing but a
   // pick moves the canvas, so a host re-pushing its inventory on a timer can
   // never drag the user back onto hardware they deliberately left. A ref, not
   // state: read only inside the push applier, never a render dependency.
-  const userChoseDisplayRef = useRef(false)
+  const userChoseDisplayRef = useRef(initialDisplay.userChose)
+  // The user's display choice as a host-opted store keeps it
+  // (`SessionDisplayChoice`): `null` until they make one. A kept choice whose
+  // target is not on offer yet stays here unchanged — and in
+  // `pendingDisplayChoiceRef` — until a push offers it or the user chooses
+  // again, so leaving before then still keeps it.
+  const [displayChoice, setDisplayChoice] = useState<SessionDisplayChoice | null>(
+    bootstrap.displayChoice ?? null,
+  )
+  const pendingDisplayChoiceRef = useRef(initialDisplay.pendingChoice)
+  // The rotation kept with the choice, for re-applying it after the mount.
+  const keptRotationRef = useRef(bootstrap.canvas.rotation)
+  const recordDisplayChoice = useCallback((choice: SessionDisplayChoice) => {
+    userChoseDisplayRef.current = true
+    pendingDisplayChoiceRef.current = null
+    setDisplayChoice((current) =>
+      current?.targetId === choice.targetId && current.locked === choice.locked ? current : choice,
+    )
+  }, [])
   // Re-entrancy guard for the targets push/notify cycle (maintainer ruling
   // 2026-08-16). Answering `onTargetSelected` with another `setTargets()` is a
   // pattern the contract teaches (docs/embedding.md), so a push can arrive
@@ -453,6 +544,8 @@ export function useProjectState(
    * it never touches `elements` (issue #149 follow-up review M1/M2).
    */
   const coalesceBeforeRef = useRef<EditSnapshot | null>(null)
+  // `lastEditAt` when the gesture began: a cancelled gesture puts it back.
+  const coalesceLastEditAtRef = useRef<number | null>(null)
   const [historyUi, setHistoryUi] = useState(() => ({
     canUndo: editHistory.canUndo,
     canRedo: editHistory.canRedo,
@@ -477,6 +570,10 @@ export function useProjectState(
     // gesture as a whole counts as ONE payload revision — bumped once, at
     // `endEditCoalesce`, not once per move.
     if (historyRef.current!.isCoalescing()) {
+      // The revision waits for the gesture's end; the edit itself already
+      // happened (a keystroke in a focused property field), and an unload
+      // guard reading `lastEditAt` must see it now.
+      if (!applyingHostPayloadRef.current) lastEditAtRef.current = Date.now()
       return
     }
     // Every commit is a payload revision, whoever made it; only a commit
@@ -526,16 +623,18 @@ export function useProjectState(
    * each other so the equivalence cannot drift silently.
    */
   const adoptDisplayTarget = useCallback(
-    (target: SelectedTarget) => {
-      // Adopting is a fresh rotation baseline (maintainer ruling 2026-08-16):
-      // whatever the user did to rotation before this no longer counts as
-      // "since the pick".
-      rotationOverriddenSincePickRef.current = false
+    (target: SelectedTarget, heldRotation?: CanvasRotation) => {
       const next = displaySpecToCanvas(
         target.display,
         canvasRef.current.previewDitherMode,
       )
-      commitCanvas(next)
+      // Adopting is a fresh rotation baseline (maintainer ruling 2026-08-16):
+      // whatever the user did to rotation before this no longer counts as
+      // "since the pick". Re-applying a kept pick is the one exception: the
+      // rotation kept with it is the user's, held the way they left it.
+      const held = heldRotation !== undefined && heldRotation !== next.rotation
+      rotationOverriddenSincePickRef.current = held
+      commitCanvas(held ? heldDisplayCanvas(next, heldRotation) : next)
       hostDisplayRef.current = next
       setHostDisplay(next)
       displayLockedRef.current = true
@@ -629,6 +728,7 @@ export function useProjectState(
     // `EditHistory`'s private copy so `cancelEditCoalesce` can restore
     // exactly this state.
     coalesceBeforeRef.current = snapshot
+    coalesceLastEditAtRef.current = lastEditAtRef.current
   }, [captureSnapshot])
 
   const endEditCoalesce = useCallback(() => {
@@ -682,6 +782,7 @@ export function useProjectState(
       // user edit, so it must not bump payloadRevision/lastEditAt or
       // notify editStatusVersion watchers.
       restoreSnapshot(before, { bump: false })
+      lastEditAtRef.current = coalesceLastEditAtRef.current
     }
   }, [restoreSnapshot])
 
@@ -771,6 +872,16 @@ export function useProjectState(
         inFlightWritesRef.current -= 1
       })
   }, [])
+  // Property fields holding uncommitted drafts (`FieldDraftContext`).
+  const fieldDraftsRef = useRef(new Set<object>())
+  const reportFieldDraft = useCallback((token: object, dirty: boolean) => {
+    if (dirty) {
+      fieldDraftsRef.current.add(token)
+      lastEditAtRef.current = Date.now()
+    } else {
+      fieldDraftsRef.current.delete(token)
+    }
+  }, [])
   const flushPendingWrites = useCallback(() => {
     const pending = pendingWritesRef.current
     for (const { write, timer } of pending.values()) {
@@ -793,14 +904,6 @@ export function useProjectState(
     [issueWrite],
   )
   useEffect(() => flushPendingWrites, [flushPendingWrites])
-  useEffect(() => {
-    if (!persistLocally) return
-    const flushWhenHidden = () => {
-      if (document.visibilityState === 'hidden') flushPendingWrites()
-    }
-    document.addEventListener('visibilitychange', flushWhenHidden)
-    return () => document.removeEventListener('visibilitychange', flushWhenHidden)
-  }, [flushPendingWrites, persistLocally])
 
   /**
    * `DesignerStatus.persisted`: the store is keeping the work and every edit
@@ -811,6 +914,7 @@ export function useProjectState(
     () =>
       persistenceRef.current != null &&
       (persistenceRef.current.isActive?.() ?? true) &&
+      fieldDraftsRef.current.size === 0 &&
       pendingWritesRef.current.size === 0 &&
       inFlightWritesRef.current === 0 &&
       failedWritesRef.current.size === 0,
@@ -844,9 +948,10 @@ export function useProjectState(
         service,
         elements,
         editHistory: snapshotEditHistory(historyRef.current!),
+        ...(displayChoice ? { displayChoice } : {}),
       }),
     )
-  }, [persistLocally, scheduleWrite, canvas, elements, historyUi, service, sessionName])
+  }, [persistLocally, scheduleWrite, canvas, displayChoice, elements, historyUi, service, sessionName])
 
   /**
    * Apply one `setTargets()` push (issue #106, #121): everything a pushed
@@ -861,6 +966,27 @@ export function useProjectState(
       // appears in the picker without a reload. Same diff-before-setState
       // shape as `applyStates`/`applyActions` below.
       commitHostTargets(targets)
+
+      // A kept display choice (`MountOptions.persistence`) is re-applied the
+      // first time a push offers its target — as the user's own choice, which
+      // is what it was. Never before: an absent target is never selected.
+      const pending = pendingDisplayChoiceRef.current
+      const kept = pending?.targetId ? findHostTarget(targets, pending.targetId) : null
+      if (pending && kept) {
+        pendingDisplayChoiceRef.current = null
+        userChoseDisplayRef.current = true
+        if (pending.locked) {
+          adoptDisplayTarget(kept, keptRotationRef.current)
+        } else {
+          // The virtual display: the canvas stays the user's, and locking
+          // returns to the kept target.
+          const display = displaySpecToCanvas(kept.display, canvasRef.current.previewDitherMode)
+          hostDisplayRef.current = display
+          setHostDisplay(display)
+          commitSelectedTarget({ id: kept.id, label: kept.label, display: kept.display })
+        }
+        return
+      }
 
       const selected = selectedTargetRef.current
       // A single pushed display is not a choice, it *is* the display (issue
@@ -1779,8 +1905,8 @@ export function useProjectState(
     // Working the lock is a display choice: it is how the user leaves a display
     // for the virtual one and back (issue #106). From here on no push adopts a
     // display on its own (issue #121).
-    userChoseDisplayRef.current = true
     const nextLocked = !displayLockedRef.current
+    recordDisplayChoice({ targetId: selectedTargetRef.current?.id ?? null, locked: nextLocked })
     displayLockedRef.current = nextLocked
     setDisplayLocked(nextLocked)
     const hostConfig = hostDisplayRef.current
@@ -1802,7 +1928,7 @@ export function useProjectState(
         previewDitherMode: current.previewDitherMode,
       }))
     }
-  }, [commitCanvas])
+  }, [commitCanvas, recordDisplayChoice])
 
   /**
    * Display picker choice (issue #106): a target id, or `null` for the
@@ -1823,7 +1949,7 @@ export function useProjectState(
         // adopts one on its own (issue #121). It is also a fresh rotation
         // baseline (maintainer ruling 2026-08-16): whatever the user did to
         // rotation before this no longer counts as "since the pick".
-        userChoseDisplayRef.current = true
+        recordDisplayChoice({ targetId: selectedTargetRef.current?.id ?? null, locked: false })
         rotationOverriddenSincePickRef.current = false
         displayLockedRef.current = false
         setDisplayLocked(false)
@@ -1839,10 +1965,10 @@ export function useProjectState(
         return
       }
       // From here on the user owns which display the design is pinned to.
-      userChoseDisplayRef.current = true
+      recordDisplayChoice({ targetId: target.id, locked: true })
       adoptDisplayTarget(target)
     },
-    [adoptDisplayTarget, hostTargets],
+    [adoptDisplayTarget, hostTargets, recordDisplayChoice],
   )
 
   // The target the design is pinned to right now, as of the last render — what
@@ -2232,6 +2358,9 @@ export function useProjectState(
     /** Why this mount's work is not being kept in the browser, or `null`. */
     persistenceNotice,
     isWorkPersisted,
+    reportFieldDraft,
+    flushPendingWrites,
+    persistLocally,
     /**
      * What the imported payload had to have made explicit, or `null` — the
      * shell's one-time info notice (maintainer ruling: "we normalize y to 0

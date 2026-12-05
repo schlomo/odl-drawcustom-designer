@@ -5,6 +5,7 @@ import {
   SESSION_ROW_ID,
   type PersistedEditHistory,
   type SessionCanvas,
+  type SessionDisplayChoice,
   type SessionEditSnapshot,
   type SessionSnapshot,
 } from './types'
@@ -146,6 +147,24 @@ export function parsePersistedEditHistory(value: unknown): PersistedEditHistory 
   }
 }
 
+function parseDisplayChoice(value: unknown): SessionDisplayChoice | undefined {
+  if (value == null || typeof value !== 'object') {
+    return undefined
+  }
+  const record = value as Record<string, unknown>
+  const { targetId, locked } = record
+  if (typeof locked !== 'boolean') {
+    return undefined
+  }
+  if (targetId === null) {
+    return { targetId: null, locked: false }
+  }
+  if (typeof targetId !== 'string' || targetId === '') {
+    return undefined
+  }
+  return { targetId, locked }
+}
+
 export function parseSessionSnapshot(value: unknown): SessionSnapshot | null {
   if (value == null || typeof value !== 'object') {
     return null
@@ -173,6 +192,8 @@ export function parseSessionSnapshot(value: unknown): SessionSnapshot | null {
   const editHistory =
     record.editHistory == null ? undefined : parsePersistedEditHistory(record.editHistory) ?? undefined
 
+  const displayChoice = parseDisplayChoice(record.displayChoice)
+
   return {
     id: SESSION_ROW_ID,
     name: record.name,
@@ -180,6 +201,7 @@ export function parseSessionSnapshot(value: unknown): SessionSnapshot | null {
     service: record.service as ServiceOptions | undefined,
     elements: record.elements,
     editHistory,
+    ...(displayChoice ? { displayChoice } : {}),
     updatedAt,
   }
 }
@@ -199,6 +221,7 @@ export interface SessionWritePayload {
   service?: ServiceOptions
   elements: DrawElement[]
   editHistory?: PersistedEditHistory
+  displayChoice?: SessionDisplayChoice
 }
 
 export async function writeSessionToDb(

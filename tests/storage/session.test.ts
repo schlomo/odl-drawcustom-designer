@@ -89,6 +89,26 @@ describe('session storage adapter', () => {
     ).toBeNull()
   })
 
+  it('keeps a kept display choice and drops a malformed one without losing the design', () => {
+    const base = {
+      name: 'Ok',
+      canvas: { width: 100, height: 100, rotation: 0, colorMode: 'bwr' },
+      elements: [],
+    }
+    expect(
+      parseSessionSnapshot({ ...base, displayChoice: { targetId: 'display.office', locked: true } })
+        ?.displayChoice,
+    ).toEqual({ targetId: 'display.office', locked: true })
+    expect(
+      parseSessionSnapshot({ ...base, displayChoice: { targetId: null, locked: false } })?.displayChoice,
+    ).toEqual({ targetId: null, locked: false })
+    for (const malformed of [{ targetId: 7, locked: true }, { targetId: 'x' }, { targetId: '', locked: true }, 'x']) {
+      const parsed = parseSessionSnapshot({ ...base, displayChoice: malformed })
+      expect(parsed?.name).toBe('Ok')
+      expect(parsed).not.toHaveProperty('displayChoice')
+    }
+  })
+
   it('overwrites the single session row on subsequent writes', async () => {
     await writeSessionToDb({
       name: 'First',
