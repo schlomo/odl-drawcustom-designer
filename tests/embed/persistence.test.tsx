@@ -4,6 +4,7 @@ import { fireEvent, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '../../src/embed'
 import type { MountHandle } from '../../src/embed'
+import Dexie from 'dexie'
 import { DesignerDatabase, readSessionFromDb, readVariablesFromDb } from '../../src/storage'
 import { persistenceDatabaseName } from '../../src/embed/embeddedHost'
 
@@ -172,5 +173,153 @@ describe('MountOptions.persistence', () => {
   it('rejects a malformed key at mount', () => {
     expect(() => mount(container, { persistence: { key: '../x' } })).toThrow(/persistence/)
     expect(() => mount(container, { persistence: { key: '' } })).toThrow(/persistence/)
+  })
+})
+
+function noticeText(): string {
+  return Array.from(container.shadowRoot?.querySelectorAll('[role="status"]') ?? [])
+    .map((node) => node.textContent ?? '')
+    .join('\n')
+}
+
+/** Dexie's shared table prototype (each database subclasses it): every read and write goes through it. */
+function baseTablePrototype(): object {
+  let prototype: object | null = Object.getPrototypeOf(new DesignerDatabase('prototype-probe').session) as object
+  while (prototype && !Object.prototype.hasOwnProperty.call(prototype, 'put')) {
+    prototype = Object.getPrototypeOf(prototype) as object | null
+  }
+  if (!prototype) throw new Error('Dexie table prototype not found')
+  return prototype
+}
+
+const tablePrototype = baseTablePrototype() as {
+  get: (...args: unknown[]) => Promise<unknown>
+  put: (...args: unknown[]) => Promise<unknown>
+}
+
+async function keepDesign(key: string, payload: string): Promise<void> {
+  const handle = mountDesigner({ payload: FIRST, persistence: { key } })
+  await rendered()
+  act(() => handle.setPayload(payload))
+  destroy(handle)
+  await waitFor(async () =>
+    expect(JSON.stringify((await readSessionFromDb(new DesignerDatabase(persistenceDatabaseName(key))))?.elements)).toContain(
+      'Edited',
+    ),
+  )
+}
+
+/** Every IndexedDB connection the designer opened during a test. */
+function trackConnections(): DesignerDatabase[] {
+  const opened: DesignerDatabase[] = []
+  const open = DesignerDatabase.prototype.open
+  vi.spyOn(DesignerDatabase.prototype, 'open').mockImplementation(function (this: DesignerDatabase) {
+    opened.push(this)
+    return open.call(this)
+  })
+  return opened
+}
+
+describe('MountOptions.persistence when the browser store fails', () => {
+  it('reports the initial payload while the kept work is still loading', () => {
+    const handle = mountDesigner({ payload: FIRST, persistence: { key: freshKey() } })
+    expect(handle.getPayload()).toContain('First')
+  })
+
+  it('never overwrites kept work it could not read, and says so in the mount', async () => {
+    const key = freshKey()
+    await keepDesign(key, EDITED)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const read = vi.spyOn(tablePrototype, 'get').mockRejectedValue(new DOMException('the disk is unhappy', 'UnknownError'))
+    const handle = mountDesigner({ payload: FIRST, persistence: { key } })
+    await rendered()
+    read.mockRestore()
+    expect(handle.getPayload()).toContain('First')
+    act(() => handle.setPayload(FIRST.replace('First', 'Overwrite')))
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    expect(noticeText()).toMatch(/could not be loaded/)
+    expect(handle.getStatus().persisting).toBe(false)
+    destroy(handle)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    const kept = await readSessionFromDb(new DesignerDatabase(persistenceDatabaseName(key)))
+    expect(JSON.stringify(kept?.elements)).toContain('Edited')
+  })
+
+  it('leaves a store written by a newer designer alone', async () => {
+    const key = freshKey()
+    const newer = new Dexie(persistenceDatabaseName(key))
+    newer.version(99).stores({ futureStore: 'id' })
+    await newer.table('futureStore').put({ id: 'x', work: 'future' })
+    newer.close()
+    const handle = mountDesigner({ payload: FIRST, persistence: { key } })
+    await rendered()
+    act(() => handle.setPayload(EDITED))
+    destroy(handle)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    const reopened = new Dexie(persistenceDatabaseName(key))
+    await reopened.open()
+    expect(await reopened.table('futureStore').get('x')).toEqual({ id: 'x', work: 'future' })
+    reopened.close()
+  })
+
+  it('explains a browser without IndexedDB and keeps editing', async () => {
+    vi.stubGlobal('indexedDB', undefined)
+    try {
+      const handle = mountDesigner({ payload: FIRST, persistence: { key: freshKey() } })
+      await rendered()
+      expect(noticeText()).toMatch(/IndexedDB/)
+      act(() => handle.setPayload(EDITED))
+      expect(handle.getPayload()).toContain('Edited')
+      expect(handle.getStatus().persisting).toBe(false)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('says once that writes fail, keeps editing, and recovers when they work again', async () => {
+    const handle = mountDesigner({ payload: FIRST, persistence: { key: freshKey() } })
+    await rendered()
+    expect(handle.getStatus().persisting).toBe(true)
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const write = vi.spyOn(tablePrototype, 'put').mockRejectedValue(new DOMException('quota exceeded', 'QuotaExceededError'))
+    act(() => handle.setPayload(EDITED))
+    await waitFor(() => expect(noticeText()).toMatch(/not being saved/))
+    const failures = () => errors.mock.calls.filter((call) => String(call[0]).startsWith('Failed to keep'))
+    expect(failures()).toHaveLength(1)
+    act(() => handle.setPayload(FIRST))
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    expect(noticeText().match(/not being saved/g)).toHaveLength(1)
+    expect(failures()).toHaveLength(1)
+    expect(handle.getStatus().persisting).toBe(false)
+    expect(handle.getPayload()).toContain('First')
+    write.mockRestore()
+    act(() => handle.setPayload(EDITED))
+    await waitFor(() => expect(noticeText()).not.toMatch(/not being saved/))
+    expect(handle.getStatus().persisting).toBe(true)
+  })
+
+  it('closes its connection on destroy, every time', async () => {
+    const opened = trackConnections()
+    const key = freshKey()
+    for (let round = 0; round < 3; round += 1) {
+      const handle = mountDesigner({ payload: FIRST, persistence: { key } })
+      await rendered()
+      act(() => handle.setPayload(round % 2 ? FIRST : EDITED))
+      destroy(handle)
+    }
+    await waitFor(() => {
+      expect(opened.length).toBeGreaterThanOrEqual(3)
+      expect(opened.filter((database) => database.isOpen())).toEqual([])
+    })
+  })
+
+  it('closes its connection when the mount fails', async () => {
+    const opened = trackConnections()
+    const occupied = document.createElement('div')
+    occupied.attachShadow({ mode: 'closed' })
+    expect(() => mount(occupied, { payload: FIRST, persistence: { key: freshKey() } })).toThrow()
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(opened.length).toBeGreaterThan(0)
+    expect(opened.filter((database) => database.isOpen())).toEqual([])
   })
 })

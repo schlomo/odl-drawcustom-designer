@@ -11,6 +11,7 @@ companion would hand out raw bytes (asset view) or dithered pixels (render).
 
 from __future__ import annotations
 
+import os
 from pathlib import Path, PurePath
 
 from homeassistant.core import HomeAssistant
@@ -42,6 +43,30 @@ def may_read_file(hass: HomeAssistant, path: str, *, is_admin: bool) -> bool:
         return True
     resolved = Path(path).resolve()
     return any(resolved.is_relative_to(root) for root in public_roots(hass))
+
+
+def font_dirs(hass: HomeAssistant) -> list[str]:
+    """Return the stock integration's font directories that exist, in its search order."""
+    candidates = [hass.config.path(sub) for sub in FONT_SUBDIRS] + [SYSTEM_FONT_DIR]
+    return [path for path in candidates if os.path.isdir(path)]
+
+
+def may_read_font(hass: HomeAssistant, path: str, *, is_admin: bool) -> bool:
+    """Return whether this user may have the companion read the font at `path`.
+
+    Stock reads its font directories without consulting the allowlist, and
+    not all of them are allowlisted by default (HA OS: `<config>/media/fonts`;
+    a Core venv: `/media/fonts`). So a font whose symlink-resolved path lies
+    in a resolved font directory is readable for everyone; any other font
+    falls back to the general file policy.
+    """
+    resolved = Path(path).resolve()
+    if resolved.is_file() and any(
+        resolved.is_relative_to(Path(directory).resolve())
+        for directory in font_dirs(hass)
+    ):
+        return True
+    return may_read_file(hass, path, is_admin=is_admin)
 
 
 def may_fetch_url(hass: HomeAssistant, url: str, *, is_admin: bool) -> bool:

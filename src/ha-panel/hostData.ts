@@ -12,7 +12,8 @@ export interface HassStateObject {
 
 export interface HomeAssistant {
   states?: Record<string, HassStateObject | undefined>
-  devices?: Record<string, unknown>
+  /** HA hides its sidebar on narrow layouts and when the user set "always hidden". */
+  dockedSidebar?: 'docked' | 'always_hidden' | 'auto'
   themes?: { darkMode?: unknown }
   connection?: SubscribeConnection
   callWS<T>(message: Record<string, unknown>): Promise<T>
@@ -25,13 +26,17 @@ export interface HomeAssistant {
   fetchWithAuth(path: string, init?: RequestInit): Promise<Response>
 }
 
-/** Answer of the companion's `odl_designer/displays` websocket command. */
+/**
+ * One event of the companion's `odl_designer/subscribe_displays`
+ * subscription: the current displays, or why there are none (`error`).
+ */
 export interface DisplaysResult {
   displays: { id: string; label: string; display: HostDisplaySpec }[]
   www_dir: string
+  error?: string | null
 }
 
-export const DISPLAYS_COMMAND = 'odl_designer/displays'
+export const SUBSCRIBE_DISPLAYS = 'odl_designer/subscribe_displays'
 
 export function targetsFrom(result: DisplaysResult): HostTarget[] {
   return result.displays.map(({ id, label, display }) => ({ id, label, display }))

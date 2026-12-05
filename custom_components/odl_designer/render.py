@@ -20,6 +20,7 @@ integration's open PR #149): an http(s) image must be in
 
 from __future__ import annotations
 
+import base64
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
@@ -27,7 +28,9 @@ import functools
 import io
 import logging
 import os
+from pathlib import Path
 from typing import Any
+import urllib.parse
 
 from homeassistant.auth.models import User
 from homeassistant.auth.permissions.const import POLICY_READ
@@ -53,16 +56,21 @@ from opendisplay.models.enums import PowerMode
 from PIL import Image as PILImage
 import voluptuous as vol
 
-from .access import NON_ADMIN_REFUSAL, find_font, may_fetch_url, may_read_file
+from .access import (
+    NON_ADMIN_REFUSAL,
+    find_font,
+    font_dirs,
+    may_fetch_url,
+    may_read_file,
+    may_read_font,
+)
 from .capabilities import base_rotation_of, color_scheme_of
 from .const import (
-    FONT_SUBDIRS,
     SEND_DEFAULT_BACKGROUND,
     SEND_DEFAULT_DITHER,
     SEND_DEFAULT_MEASURED_PALETTE,
     SEND_DEFAULT_REFINE_DITHERING,
     SEND_DEFAULT_TONE,
-    SYSTEM_FONT_DIR,
 )
 from .local_paths import expand_payload_images
 
@@ -72,6 +80,9 @@ _LOGGER = logging.getLogger(__name__)
 MAX_ELEMENTS = 1000
 # A plot asks the recorder for this window; HA keeps 10 days by default.
 MAX_PLOT_DURATION_SECONDS = 31 * 24 * 60 * 60
+# Decoded pixels per source image (dlimg): far above any real panel, low
+# enough that a data: URI or a huge www file cannot allocate hundreds of MB.
+MAX_SOURCE_PIXELS = 25_000_000
 
 
 def names_only(enum_class: type[Enum]) -> Callable[[Any], Enum]:
@@ -205,51 +216,102 @@ def virtual_config(width: int, height: int, color_scheme: int) -> GlobalConfig:
     )
 
 
-def font_search_dirs(hass: HomeAssistant) -> list[str]:
-    """Return the stock integration's font directories that exist (blocking)."""
-    candidates = [hass.config.path(sub) for sub in FONT_SUBDIRS] + [SYSTEM_FONT_DIR]
-    return [path for path in candidates if os.path.isdir(path)]
-
-
 FONT_KEYS = frozenset({"font", "font_name"})
 
 
-def vet_fonts(hass: HomeAssistant, payload: Any, *, is_admin: bool) -> Any:
-    """Replace bare font names with vetted absolute paths (blocking).
+def vet_fonts(
+    hass: HomeAssistant, payload: Any, *, is_admin: bool
+) -> tuple[Any, frozenset[str]]:
+    """Replace font references with vetted absolute paths (blocking).
 
     odl-renderer loads a name found in its `font_dirs` without asking
     `allow_source`, so the renderer gets no `font_dirs` at all: a name found
-    here becomes its resolved path (which the renderer does check), a name
-    found nowhere is left for its bundled fonts, and a name whose file this
-    user may not read is refused.
+    in stock's font directories becomes its resolved path, a name found
+    nowhere is left for the renderer's bundled fonts, and a font this user
+    may not read is refused. Returns the payload and the vetted paths, which
+    the source guard then admits (some font directories are not allowlisted).
     """
-    search_dirs = font_search_dirs(hass)
+    search_dirs = font_dirs(hass)
+    vetted_paths: set[str] = set()
+
+    def vet_font(value: str) -> str:
+        path = Path(value) if os.path.isabs(value) else find_font(search_dirs, value)
+        if path is None:
+            return value
+        if not may_read_font(hass, str(path), is_admin=is_admin):
+            raise SourceNotAllowedError("file", value)
+        vetted_paths.add(str(path))
+        return str(path)
 
     def vet(node: Any) -> Any:
         if isinstance(node, list):
             return [vet(item) for item in node]
         if not isinstance(node, dict):
             return node
-        vetted = {}
-        for key, value in node.items():
-            if key in FONT_KEYS and isinstance(value, str) and not os.path.isabs(value):
-                path = find_font(search_dirs, value)
-                if path is not None:
-                    if not may_read_file(hass, str(path), is_admin=is_admin):
-                        raise SourceNotAllowedError("file", value)
-                    value = str(path)
-            vetted[key] = vet(value)
-        return vetted
+        return {
+            key: vet_font(value)
+            if key in FONT_KEYS and isinstance(value, str)
+            else vet(value)
+            for key, value in node.items()
+        }
 
-    return vet(payload)
+    return vet(payload), frozenset(vetted_paths)
 
 
-def source_guard(hass: HomeAssistant, *, is_admin: bool) -> Callable[[str, str], bool]:
+def _source_size(
+    hass: HomeAssistant, url: str, *, is_admin: bool
+) -> tuple[int, int] | None:
+    """Read a dlimg source's size from its header only (blocking); None if unknown here."""
+    try:
+        if url.startswith("data:"):
+            header, _, data = url.partition(",")
+            raw = (
+                base64.b64decode(data)
+                if header.endswith(";base64")
+                else urllib.parse.unquote_to_bytes(data)
+            )
+            with PILImage.open(io.BytesIO(raw)) as img:
+                return img.size
+        # A file this user may not read is the renderer's refusal to report.
+        if url.startswith("/") and may_read_file(hass, url, is_admin=is_admin):
+            with PILImage.open(url) as img:
+                return img.size
+    except Exception:  # undecodable here: the renderer reports it
+        return None
+    return None
+
+
+def check_source_sizes(hass: HomeAssistant, payload: Any, *, is_admin: bool) -> None:
+    """Refuse a dlimg source above MAX_SOURCE_PIXELS before anything decodes it (blocking).
+
+    Remote URLs (administrators only) are fetched by the renderer, which caps
+    the download size; their decode is bounded by Pillow's own limit only.
+    """
+    for element in payload:
+        if not isinstance(element, dict) or element.get("type") != "dlimg":
+            continue
+        url = element.get("url")
+        if not isinstance(url, str):
+            continue
+        size = _source_size(hass, url, is_admin=is_admin)
+        if size is not None and size[0] * size[1] > MAX_SOURCE_PIXELS:
+            shown = url if len(url) <= 80 else f"{url[:60]}…"
+            raise RenderError(
+                f"image {shown} is {size[0]}x{size[1]} pixels; previews take at"
+                f" most {MAX_SOURCE_PIXELS:,} pixels per image -- scale it down"
+            )
+
+
+def source_guard(
+    hass: HomeAssistant, *, is_admin: bool, fonts: frozenset[str] = frozenset()
+) -> Callable[[str, str], bool]:
     """Return the renderer's source policy for one user (access.py)."""
 
     def allow_source(kind: str, source: str) -> bool:
         if kind == "url":
             return may_fetch_url(hass, source, is_admin=is_admin)
+        if source in fonts:
+            return True
         # Resolves symlinks (disk access); odl-renderer calls file checks
         # from its drawing thread, never the event loop.
         return may_read_file(hass, source, is_admin=is_admin)
@@ -364,8 +426,13 @@ async def async_render_png(hass: HomeAssistant, job: RenderJob) -> bytes:
         width, height = display.pixel_width, display.pixel_height
     payload = expand_payload_images(job.payload, hass.config.path("www"))
     try:
-        payload = await hass.async_add_executor_job(
+        payload, fonts = await hass.async_add_executor_job(
             functools.partial(vet_fonts, hass, payload, is_admin=job.user.is_admin)
+        )
+        await hass.async_add_executor_job(
+            functools.partial(
+                check_source_sizes, hass, payload, is_admin=job.user.is_admin
+            )
         )
         img = await generate_image(
             width=width,
@@ -376,8 +443,10 @@ async def async_render_png(hass: HomeAssistant, job: RenderJob) -> bytes:
             session=async_get_clientsession(hass),
             data_provider=_HistoryProvider(hass, job.user),
             font_dirs=[],
-            allow_source=source_guard(hass, is_admin=job.user.is_admin),
+            allow_source=source_guard(hass, is_admin=job.user.is_admin, fonts=fonts),
         )
+    except RenderError:
+        raise
     except SourceNotAllowedError as err:
         if not job.user.is_admin:
             raise RenderError(f"{err.source} {NON_ADMIN_REFUSAL}") from err

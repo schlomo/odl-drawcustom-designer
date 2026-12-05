@@ -36,8 +36,9 @@ async def test_displays_render_and_assets_do_not_block(
     caplog.set_level(logging.WARNING)
 
     ws = await hass_ws_client(hass)
-    await ws.send_json_auto_id({"type": "odl_designer/displays"})
+    await ws.send_json_auto_id({"type": "odl_designer/subscribe_displays"})
     assert (await ws.receive_json())["success"]
+    assert (await ws.receive_json())["event"]["displays"]
 
     payload = [
         {"type": "text", "value": "x", "x": 1, "y": 1, "font": "ppb.ttf"},

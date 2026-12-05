@@ -14,7 +14,7 @@ vi.mock('../../src/embed/index.ts', () => ({
       setTargets: vi.fn(),
       setTheme: vi.fn(),
       destroy: vi.fn(),
-      getStatus: vi.fn(() => ({ lastEditAt: null })),
+      getStatus: vi.fn(() => ({ lastEditAt: null as number | null, persisting: true })),
     }
     return mounted.handle
   },
@@ -32,22 +32,42 @@ const CONTEXT = {
 }
 const PAYLOAD = '- type: dlimg\n  url: /local/pic.png\n  x: 0\n  y: 0\n- type: text\n  value: "{{ color }}"\n  x: 1\n  y: 1\n'
 
+type DisplaysListener = (event: unknown) => void
+
+/**
+ * `displays` answers each `odl_designer/subscribe_displays` subscription:
+ * resolving sends that first event and confirms the subscription, rejecting
+ * fails it. Later events go through `emitDisplays` to the newest subscriber.
+ */
 function fakeHass(displays: () => Promise<unknown>) {
-  return {
+  const subscribers: DisplaysListener[] = []
+  const unsubscribed: DisplaysListener[] = []
+  const hass = {
     states: { 'sun.sun': { state: 'above_horizon', attributes: { friendly_name: 'Sun' } } },
-    devices: {},
     themes: { darkMode: true },
-    callWS: vi.fn(displays),
+    dockedSidebar: 'docked' as string,
+    callWS: vi.fn(async () => ({})),
     callService: vi.fn(async () => ({})),
     fetchWithAuth: vi.fn(async () => new Response(new Blob(['png']), { status: 200 })),
+    subscribers,
+    unsubscribed,
+    emitDisplays: (event: unknown) => subscribers.at(-1)!(event),
     connection: {
       subscribeMessage: vi.fn(async (cb: (event: unknown) => void, message: Record<string, unknown>) => {
+        if (message.type === 'odl_designer/subscribe_displays') {
+          subscribers.push(cb)
+          cb(await displays())
+          return () => {
+            unsubscribed.push(cb)
+          }
+        }
         const variables = message.variables as Record<string, unknown>
         cb({ result: String(message.template).includes('color') ? variables.color : message.template })
         return () => {}
       }),
     },
   }
+  return hass
 }
 
 async function connect(hass: ReturnType<typeof fakeHass>) {
@@ -73,7 +93,9 @@ describe('odl-designer-panel', () => {
   it('mounts with the companion’s displays, HA states, theme, demo and read-only assets', async () => {
     const hass = fakeHass(async () => DISPLAYS)
     await connect(hass)
-    expect(hass.callWS).toHaveBeenCalledWith({ type: 'odl_designer/displays' })
+    expect(hass.connection.subscribeMessage).toHaveBeenCalledWith(expect.any(Function), {
+      type: 'odl_designer/subscribe_displays',
+    })
     const options = mounted.options!
     expect(options.targets).toEqual([{ id: 'dev1', label: 'Kitchen', display: SPEC }])
     expect(options.states).toMatchObject({ 'sun.sun': { state: 'above_horizon', name: 'Sun' } })
@@ -174,59 +196,78 @@ describe('odl-designer-panel', () => {
     panel.narrow = false
     expect(topbar.hidden).toBe(true)
   })
-  it('retries the displays after a failed read even if the device registry did not change', async () => {
-    let fail = true
-    const hass = fakeHass(async () => {
-      if (fail) throw { code: 'unknown_error', message: 'connection lost' }
-      return DISPLAYS
-    })
-    const panel = (await connect(hass)) as HTMLElement & { hass: unknown }
-    expect(mounted.options!.targets).toEqual([])
-    fail = false
-    vi.useFakeTimers()
-    try {
-      panel.hass = { ...hass } // same `devices` object: the registry did not change
-      await vi.advanceTimersByTimeAsync(1000)
-    } finally {
-      vi.useRealTimers()
-    }
-    expect(hass.callWS).toHaveBeenCalledTimes(2)
-    expect(targetIds(mounted.handle!.setTargets.mock.lastCall?.[0])).toEqual(['dev1'])
+  it('applies every displays update in order, and shows a reported error', async () => {
+    const hass = fakeHass(async () => DISPLAYS)
+    const panel = await connect(hass)
+    const hall = { displays: [{ id: 'dev2', label: 'Hall', display: SPEC }], www_dir: '/config/www', error: null }
+    hass.emitDisplays(hall)
+    hass.emitDisplays({ displays: [], www_dir: '/config/www', error: "OpenDisplay entry 'X' has no data" })
+    hass.emitDisplays(DISPLAYS)
+    const pushed = mounted.handle!.setTargets.mock.calls.map(([targets]) => targetIds(targets))
+    expect(pushed).toEqual([['dev2'], [], ['dev1']])
     expect(panel.shadowRoot!.querySelector<HTMLElement>('.error')!.hidden).toBe(true)
+    hass.emitDisplays({ displays: [], www_dir: '/config/www', error: "OpenDisplay entry 'X' has no data" })
+    expect(panel.shadowRoot!.querySelector<HTMLElement>('.error')!.textContent).toContain("entry 'X' has no data")
   })
 
-  it('never lets an older displays answer overwrite a newer one', async () => {
+  it('never mounts from a previous connection’s displays, and mounts with the newest ones', async () => {
+    let answer!: (value: unknown) => void
     const answers: ((value: unknown) => void)[] = []
-    let first = true
-    const hass = fakeHass(() => {
-      if (first) {
-        first = false
-        return Promise.resolve(DISPLAYS)
-      }
-      return new Promise((resolve) => answers.push(resolve))
-    })
-    const panel = (await connect(hass)) as HTMLElement & { hass: unknown }
-    vi.useFakeTimers()
-    try {
-      panel.hass = { ...hass, devices: { older: true } }
-      await vi.advanceTimersByTimeAsync(1000)
-      panel.hass = { ...hass, devices: { newer: true } }
-      await vi.advanceTimersByTimeAsync(1000)
-    } finally {
-      vi.useRealTimers()
-    }
+    const hass = fakeHass(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve
+          answers.push(resolve)
+        }),
+    )
+    const panel = document.createElement(PANEL_TAG) as HTMLElement & { hass: unknown }
+    panel.hass = hass
+    document.body.append(panel) // connection A subscribes
+    await Promise.resolve()
+    panel.remove() // A disconnects with its subscription still unanswered
+    document.body.append(panel) // connection B subscribes
+    await Promise.resolve()
     expect(answers).toHaveLength(2)
-    const newer = { displays: [{ id: 'dev2', label: 'Hall', display: SPEC }], www_dir: '/config/www' }
-    answers[1]!(newer)
+    const stale = { displays: [{ id: 'old', label: 'Old', display: SPEC }], www_dir: '/config/www', error: null }
+    answers[0]!(stale)
     await Promise.resolve()
     await Promise.resolve()
-    answers[0]!(DISPLAYS)
-    await Promise.resolve()
-    await Promise.resolve()
-    const pushed = mounted.handle!.setTargets.mock.calls.map(([targets]) => targetIds(targets))
-    expect(pushed).toEqual([['dev2']])
-    mounted.options!.onTargetSelected!('dev2')
-    const send = mounted.handle!.setActions.mock.lastCall?.[0].find((a: { id: string }) => a.id === 'send')
-    expect(send.disabledReason).toBeUndefined()
+    expect(mounted.options).toBeUndefined()
+    answer(DISPLAYS)
+    await vi.waitFor(() => expect(mounted.options).toBeDefined())
+    expect(targetIds(mounted.options!.targets)).toEqual(['dev1'])
+    expect(hass.unsubscribed).toHaveLength(1)
   })
+
+  it('stops listening for displays when disconnected', async () => {
+    const hass = fakeHass(async () => DISPLAYS)
+    const panel = await connect(hass)
+    panel.remove()
+    await vi.waitFor(() => expect(hass.unsubscribed).toHaveLength(1))
+  })
+
+  it('warns before unload only for edits the browser is not keeping', async () => {
+    await connect(fakeHass(async () => DISPLAYS))
+    const unload = () => {
+      const event = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    mounted.handle!.getStatus.mockReturnValue({ lastEditAt: 1, persisting: true })
+    expect(unload()).toBe(false)
+    mounted.handle!.getStatus.mockReturnValue({ lastEditAt: 1, persisting: false })
+    expect(unload()).toBe(true)
+  })
+
+  it('shows the menu button when Home Assistant hides its sidebar', async () => {
+    const hass = fakeHass(async () => DISPLAYS)
+    const panel = await connect(hass)
+    const topbar = panel.shadowRoot!.querySelector<HTMLElement>('.topbar')!
+    expect(topbar.hidden).toBe(true)
+    panel.hass = { ...hass, dockedSidebar: 'always_hidden' }
+    expect(topbar.hidden).toBe(false)
+    panel.hass = { ...hass, dockedSidebar: 'docked' }
+    expect(topbar.hidden).toBe(true)
+  })
+
 })
