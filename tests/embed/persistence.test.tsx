@@ -220,6 +220,57 @@ function trackConnections(): DesignerDatabase[] {
   return opened
 }
 
+describe('MountOptions.persistence: when an edit counts as kept', () => {
+  it('counts an edit as kept only once its write has committed', async () => {
+    const key = freshKey()
+    const handle = mountDesigner({ payload: FIRST, persistence: { key } })
+    await rendered()
+    await waitFor(() => expect(handle.getStatus().persisted).toBe(true))
+    act(() => handle.setPayload(EDITED))
+    // Still inside the write debounce: a page unload now would lose it.
+    expect(handle.getStatus().persisted).toBe(false)
+    await waitFor(() => expect(handle.getStatus().persisted).toBe(true))
+    const kept = await readSessionFromDb(new DesignerDatabase(persistenceDatabaseName(key)))
+    expect(JSON.stringify(kept?.elements)).toContain('Edited')
+  })
+
+  it('writes a pending edit at once when the page is hidden', async () => {
+    const handle = mountDesigner({ payload: FIRST, persistence: { key: freshKey() } })
+    await rendered()
+    await waitFor(() => expect(handle.getStatus().persisted).toBe(true))
+    const put = vi.spyOn(tablePrototype, 'put')
+    act(() => handle.setPayload(EDITED))
+    put.mockClear()
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    try {
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+      // Far inside the 250ms debounce: only the hidden-page flush can have written.
+      await new Promise((resolve) => setTimeout(resolve, 30))
+      expect(put).toHaveBeenCalled()
+    } finally {
+      visibility.mockRestore()
+      put.mockRestore()
+    }
+  })
+
+  it('lets a setPayload() pushed while the kept work is loading win over it', async () => {
+    const key = freshKey()
+    await keepDesign(key, EDITED)
+    const pushed = FIRST.replace('First', 'Pushed')
+    const handle = mountDesigner({ payload: FIRST, persistence: { key } })
+    act(() => handle.setPayload(pushed))
+    await rendered()
+    await waitFor(() => expect(handle.getStatus().persisted).toBe(true))
+    expect(handle.getPayload()).toContain('Pushed')
+    expect(handle.getPayload()).not.toContain('Edited')
+    destroy(handle)
+    const again = mountDesigner({ payload: FIRST, persistence: { key } })
+    await waitFor(() => expect(again.getPayload()).toContain('Pushed'))
+  })
+})
+
 describe('MountOptions.persistence when the browser store fails', () => {
   it('reports the initial payload while the kept work is still loading', () => {
     const handle = mountDesigner({ payload: FIRST, persistence: { key: freshKey() } })
@@ -238,7 +289,7 @@ describe('MountOptions.persistence when the browser store fails', () => {
     act(() => handle.setPayload(FIRST.replace('First', 'Overwrite')))
     await new Promise((resolve) => setTimeout(resolve, 400))
     expect(noticeText()).toMatch(/could not be loaded/)
-    expect(handle.getStatus().persisting).toBe(false)
+    expect(handle.getStatus().persisted).toBe(false)
     destroy(handle)
     await new Promise((resolve) => setTimeout(resolve, 50))
     const kept = await readSessionFromDb(new DesignerDatabase(persistenceDatabaseName(key)))
@@ -270,7 +321,7 @@ describe('MountOptions.persistence when the browser store fails', () => {
       expect(noticeText()).toMatch(/IndexedDB/)
       act(() => handle.setPayload(EDITED))
       expect(handle.getPayload()).toContain('Edited')
-      expect(handle.getStatus().persisting).toBe(false)
+      expect(handle.getStatus().persisted).toBe(false)
     } finally {
       vi.unstubAllGlobals()
     }
@@ -279,7 +330,7 @@ describe('MountOptions.persistence when the browser store fails', () => {
   it('says once that writes fail, keeps editing, and recovers when they work again', async () => {
     const handle = mountDesigner({ payload: FIRST, persistence: { key: freshKey() } })
     await rendered()
-    expect(handle.getStatus().persisting).toBe(true)
+    await waitFor(() => expect(handle.getStatus().persisted).toBe(true))
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
     const write = vi.spyOn(tablePrototype, 'put').mockRejectedValue(new DOMException('quota exceeded', 'QuotaExceededError'))
     act(() => handle.setPayload(EDITED))
@@ -290,12 +341,12 @@ describe('MountOptions.persistence when the browser store fails', () => {
     await new Promise((resolve) => setTimeout(resolve, 400))
     expect(noticeText().match(/not being saved/g)).toHaveLength(1)
     expect(failures()).toHaveLength(1)
-    expect(handle.getStatus().persisting).toBe(false)
+    expect(handle.getStatus().persisted).toBe(false)
     expect(handle.getPayload()).toContain('First')
     write.mockRestore()
     act(() => handle.setPayload(EDITED))
     await waitFor(() => expect(noticeText()).not.toMatch(/not being saved/))
-    expect(handle.getStatus().persisting).toBe(true)
+    await waitFor(() => expect(handle.getStatus().persisted).toBe(true))
   })
 
   it('closes its connection on destroy, every time', async () => {

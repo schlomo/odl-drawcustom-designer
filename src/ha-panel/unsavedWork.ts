@@ -1,17 +1,18 @@
 /**
- * `beforeunload` warning while the designer holds edits that are NOT being
- * kept: `lastEditAt` is set and the mount's browser store is not active
- * (`getStatus().persisting`) — no IndexedDB, a store it could not read, or
- * failing writes. With the store active, a reload or tab close loses nothing.
+ * `beforeunload` warning while the designer holds edits that are NOT yet
+ * committed to its browser store: `lastEditAt` is set and
+ * `getStatus().persisted` is false — a write still debounced or in flight, no
+ * IndexedDB, a store it could not read, or failing writes. Once the last edit
+ * is committed, a reload or tab close loses nothing.
  */
 export interface StatusSource {
-  getStatus(): { lastEditAt: number | null; persisting: boolean }
+  getStatus(): { lastEditAt: number | null; persisted: boolean }
 }
 
 export function hasUnsavedWork(handle: StatusSource | null | undefined): boolean {
   if (!handle) return false
   const status = handle.getStatus()
-  return status.lastEditAt != null && !status.persisting
+  return status.lastEditAt != null && !status.persisted
 }
 
 export function installUnsavedWorkWarning(

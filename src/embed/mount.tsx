@@ -124,7 +124,7 @@ function defaultDesignerStatus(): DesignerStatus {
     lastEditAt: null,
     payloadRevision: 0,
     selectedElementCount: 0,
-    persisting: false,
+    persisted: false,
   })
 }
 

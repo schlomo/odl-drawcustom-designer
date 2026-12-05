@@ -196,6 +196,7 @@ export function App({ bootstrap, host }: AppProps) {
     loadDemo,
     importNormalization,
     persistenceNotice,
+    isWorkPersisted,
     dismissImportNormalization,
     nudgeSelectedElements,
     selectAllInRect,
@@ -294,14 +295,14 @@ export function App({ bootstrap, host }: AppProps) {
       lastEditAt,
       payloadRevision,
       selectedElementCount: selectedIndices.length,
-      persisting: host.persistence != null && (host.persistence.isActive?.() ?? true),
+      persisted: isWorkPersisted(),
     }
     if (!yamlBlocked) {
       return Object.freeze(base)
     }
     const summary = summarizeStatusMessages(yamlStatusMessages) ?? 'YAML document is invalid'
     return Object.freeze({ ...base, yamlErrorSummary: firstLineOf(summary) })
-  }, [getEditStatus, host.persistence, selectedIndices.length, yamlBlocked, yamlStatusMessages])
+  }, [getEditStatus, isWorkPersisted, selectedIndices.length, yamlBlocked, yamlStatusMessages])
 
   // Host-facing read (issue #133 review, MAJOR 3): flushes a pending
   // debounced YAML edit first, exactly like `readCurrentPayload` does for

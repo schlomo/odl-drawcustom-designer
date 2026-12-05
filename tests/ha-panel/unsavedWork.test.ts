@@ -10,8 +10,8 @@ function fakeWindow() {
   }
 }
 
-const handleWith = (lastEditAt: number | null, persisting: boolean): StatusSource => ({
-  getStatus: () => ({ lastEditAt, persisting }),
+const handleWith = (lastEditAt: number | null, persisted: boolean): StatusSource => ({
+  getStatus: () => ({ lastEditAt, persisted }),
 })
 
 function warned(win: ReturnType<typeof fakeWindow>): boolean {
