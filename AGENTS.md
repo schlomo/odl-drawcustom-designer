@@ -35,6 +35,7 @@ Full set lives in [`docs/adr/`](docs/adr/). Read the rows that match your task b
 | [016](docs/adr/ADR-016-toolbar-chrome-layout.md) | Toolbar chrome | Responsive toolbar rows, label collapse |
 | [017](docs/adr/ADR-017-host-adapter-seam.md) | Host-adapter seam | `src/embed/` mount lifecycle, host policy (theme/persistence/chrome), new host runtimes |
 | [018](docs/adr/ADR-018-host-ui-seam.md) | Host UI seam | Targets/display picker, state catalog, host actions, preview provider — anything in `src/embed/` carrying host-driven UI |
+| [019](docs/adr/ADR-019-ha-companion-integration.md) | HA companion integration | `custom_components/odl_designer/`, `src/ha-panel/`, `ha/`, `tools/assembleHaIntegration.ts`, `tools/haStock.ts`, HACS packaging ([`docs/marketplace.md`](docs/marketplace.md)) |
 
 ## Architecture
 
@@ -43,6 +44,9 @@ Full set lives in [`docs/adr/`](docs/adr/). Read the rows that match your task b
 - **`src/storage/`** — IndexedDB adapters (assets, mocks, variables, session).
 - **`src/embed/`** — the **one** designer mount lifecycle plus its host adapters (issue #72, ADR-017): `mountDesigner()` in `mount.tsx` (DOM/render target, React root, bootstrap, push queue), `host.ts` (`DesignerHost` policy interface — internal, not published), `standaloneHost.ts` (GitHub Pages SPA), `embeddedHost.ts` (what the public `mount()` builds), `types.ts` (host data contract, ADR-010). Library build via `npm run build:lib`, docs in [`docs/embedding.md`](docs/embedding.md).
 - **`src/assets/showcase/`** — built-in **Load Demo** bundle: `showcase.yml` (payload), `showcase.json` (canvas + simulator seed), `showcase.png` (the dlimg image, embedded in the YAML as a `data:` URI by `tools/showcaseImage.ts`). Loaded by `src/ui/data/showcase.ts` (ADR-015).
+- **`custom_components/odl_designer/`** — the **ODL Designer** Home Assistant companion integration (Python, ADR-019): panel, render/asset views, `odl_designer/displays` WebSocket command. Installs beside the unmodified stock `opendisplay` custom integration; user docs [`docs/ha-companion.md`](docs/ha-companion.md).
+- **`src/ha-panel/`** — the HA panel custom element (TypeScript). The **only** place in `src/` allowed to speak Home Assistant vocabulary (`hass`, entity, service); it consumes the public `mount()` from `src/embed/index.ts`, which `vite.ha.config.ts` keeps **external**.
+- **`ha/`** — the Python test project for the companion (`pyproject.toml`, `uv.lock`, `tests/`); nothing in it ships.
 - **`src/ui/lib/clear-demo-data.ts`** — **Clear all** strips only unmodified showcase simulator entries; user mocks survive.
 
 ### Key paths (orientation)
@@ -55,6 +59,10 @@ Full set lives in [`docs/adr/`](docs/adr/). Read the rows that match your task b
 | State Simulator UI | `src/ui/components/StateSimulator.tsx`, `useProjectState.ts` |
 | Element / YAML schema | `src/core/schema/`, `docs/spec/supported_types.md` |
 | Renderer / export | `src/core/renderer/`, ADR-007 |
+| HA companion: stock coupling | `custom_components/odl_designer/stock.py`, ADR-019 |
+| HA companion: preview render | `custom_components/odl_designer/render.py`, `ha/tests/test_rotation_parity.py` |
+| HA panel / send call | `src/ha-panel/panel.ts`, `src/ha-panel/drawcustomRequest.ts` |
+| HA assembly / pinned stock | `tools/assembleHaIntegration.ts`, `tools/haStock.ts` |
 
 ESLint enforces the core boundary.
 
@@ -91,6 +99,18 @@ Full contract: [`docs/embedding.md`](docs/embedding.md) (ADR-010, ADR-017, ADR-0
 - **A write affordance must land somewhere the eventual consumer can read.** Content Manager uploads went into browser IndexedDB and rendered fine on canvas (read back from that same store), then failed the moment a host resolved assets itself — found on a maintainer's live Home Assistant panel, not hypothesized. `hostOwnsAssets` (ADR-002) turns that path read-only when a host declares it; apply the same read/write-store split to any future host-visible content type.
 - Floating UI (tooltips, dropdowns, popovers) must render within the mount boundary — never assume space exists outside the frame, since an embedded host (HA panel iframe/shadow container) may give the mount zero space on any side. Top-row chrome (`ToolbarTooltip`/`IconButton`'s `placement`/`tooltipPlacement="below"`) must always open downward; controls deeper in the layout may keep an upward placement only where their own container has visible headroom (maintainer ruling 2026-08-16, screenshot evidence: a disabled host-action tooltip opening above the top toolbar row, `HostActionButtons.tsx`).
 
+## HA companion invariants
+
+Full contract: [ADR-019](docs/adr/ADR-019-ha-companion-integration.md).
+
+- **Stock coupling lives in `stock.py` only.** Every read of the stock `opendisplay` integration's private state (`entry.data["cached_state"]["config"]`, the device ↔ entry mapping, the version floor) goes through `custom_components/odl_designer/stock.py`, and a surprise raises `StockLayoutError` naming the entry — never a guessed display. Bumping `STOCK_RELEASE` in `tools/haStock.ts` is the upgrade procedure; it reruns every coupling and parity test against the new release.
+- **Home Assistant core has its own `opendisplay`.** It has no `drawcustom`. Stock detection must reject `integration.is_built_in`; `manifest.json` uses `after_dependencies`, never `dependencies: ["opendisplay"]` (hassfest accepts it only by resolving to the built-in one). No `requirements` in the manifest — stock's own requirements provide `opendisplay`/`odl_renderer`.
+- **Preview never touches stock.** The render view runs `odl_renderer` + `prepare_image` itself, in the executor, with the send defaults pinned in `const.py` (`test_send_parity.py`). Never call stock's `dry-run` (it overwrites the entity picture) or dispatch to stock entities. Parity with what stock sends is a pixel test (`test_rotation_parity.py`), not a claim.
+- **Sending goes only through `opendisplay.drawcustom`**, names-only `dither`, `/local/` expanded to `<config>/www/…` (the send path reads files). Python `local_paths.py` and TS `src/ha-panel/localPaths.ts` are twins sharing `tests/fixtures/ha/local-references.json` — change both or neither.
+- **Allowlists on every read:** files via `hass.config.is_allowed_path`, URLs via `allowlist_external_urls`, including inside the renderer (`allow_source`).
+- **No built artifact in git.** The panel frontend exists only in `dist-ha/` from `npm run build:ha`; the library file there is `dist-lib` byte-identical. pytest runs against the **assembled** directory and refuses a stale assembly — never point it at the source tree.
+- **Panel host CSS:** `display:block; position:relative; height:100dvh`. `ha-panel-custom` is unpositioned; `position:absolute; inset:0` covers HA's sidebar (found live, not testable in jsdom).
+
 ## Build-time defines
 
 Any env-derived value baked via `define` in `vite.config.ts` must short-circuit under Vitest — follow the `vitest:` source-flag pattern in `tools/gitRevision.ts` (keyed off `process.env.VITEST` in `vite.config.ts`). GitHub Actions sets `GITHUB_REF_NAME='<n>/merge'` etc. on `pull_request` runs; an unguarded define once leaked that into the Vitest runtime and broke CI for every open PR at once.
@@ -107,6 +127,8 @@ Follow **Red → Green → Refactor** (ADR-008).
 | UI | `tests/ui/` | `npm test` |
 | Storage | `tests/storage/` | `npm test` |
 | E2E (real browser wiring) | `tests/e2e/` | `npm run test:e2e` |
+| HA panel + HA tools | `tests/ha-panel/`, `tests/tools/` | `npm test` |
+| HA companion (Python, HA dev + floor) | `ha/tests/` | `npm run build:ha && npm run test:ha && npm run test:ha:min` |
 
 **Do not merge or commit** core/renderer changes without tests that fail before the fix and pass after.
 
@@ -146,7 +168,13 @@ Prefer fixes that move tag paint toward a **single raster compositor** when pari
 
 ```bash
 npm test && npm run lint && npm run build && npm run build:lib
+npm run build:ha && npm run lint:ha && npm run test:ha && npm run test:ha:min
 ```
+
+The second line is the HA companion gate (ADR-019; needs `uv` and `unzip` on
+`PATH`). Run it whenever `custom_components/`, `ha/`, `src/ha-panel/`,
+`src/embed/` or the HA tools change — CI's `ha-companion` job runs it on
+every PR.
 
 Use `npm ci` in CI. Deploy is blocked on failure (ADR-008).
 
@@ -163,6 +191,7 @@ would otherwise surface only in CI or at release time — see
 `.github/workflows/pages.yml` — **pull requests only**:
 
 - The **`checks`** job is the merge gate: lint, `test:ci` (vitest), build, Playwright, JUnit check-run publishing.
+- **`ha-companion`** (build:ha, lint:ha, both pytest legs) and **`ha-validate`** (hassfest, HACS action with `ignore: hacsjson brands` until PR 2 — [`docs/marketplace.md`](docs/marketplace.md)) gate the companion integration (ADR-019). Whether they are *required* checks is branch-protection config, a maintainer setting.
 - The **`preview`** job is deliberately build+deploy only — do **not** re-add lint/test there (a red-tests PR still gets a preview; `checks` is what blocks merge).
 - Fork PRs run with a read-only token: check-run publishing (`dorny/test-reporter`) is skipped there; inline annotations and artifacts still work.
 

@@ -11,6 +11,8 @@ Canonical ADR: [ADR-011](adr/ADR-011-behavior-test-policy.md). CI gates: [ADR-00
 | `tests/storage/` | Node + fake IndexedDB | Asset/mock persist round-trip via public storage adapters |
 | `tests/embed/` | Node or jsdom (Vitest) | Embed contract outcomes: pushed displays (`targets`) → canvas/palette/lock, host states → template preview, host actions, mount/destroy/theme behavior (`docs/embedding.md`) |
 | `tests/e2e/` | Real Chromium (Playwright) | Real three-panel wiring jsdom cannot exercise: canvas click ↔ property panel/element list selection, YAML click ↔ selection, property edit → canvas, YAML edit → canvas (ADR-011, revised 2026-07-15) |
+| `tests/ha-panel/` | Node or jsdom (Vitest) | HA panel outcomes: the `drawcustom` call data and action YAML, `/local/` expansion (shared table `tests/fixtures/ha/local-references.json`), rotation deltas, template pre-render, key containment, mount wiring (ADR-019) |
+| `ha/tests/` | pytest + `pytest-homeassistant` (two legs: HA 2026.12.0 and 2026.11.0) | Companion outcomes inside a real HA test instance **beside the real pinned stock release**: config flow/repair, panel registration, displays from real stock entries, render PNG pixels vs stock's own prepared frame, the send call accepted by stock's `drawcustom` dry-run, allowlists, no blocking I/O. Runs against the **assembled** `dist-ha/` directory |
 | `tests/fixtures/` | (data) | Golden YAML from `docs/spec/supported_types.md` (HA drawcustom); reconcile with [ODL](https://opendisplay.org/protocol/open-display-language.html) per `docs/spec/odl-gap-report.md` |
 
 **Core changes:** Red → Green → Refactor (`.cursor/rules/tdd-required.mdc`). Write or update `tests/core/` first.
@@ -92,7 +94,17 @@ npm test              # all Vitest — the merge gate
 npm run lint          # includes core React import ban
 npm run build         # required before deploy (ADR-008)
 npm run build && npm run test:e2e   # Playwright smoke suite (tests/e2e/); build first, it runs against `vite preview`
+npm run build:ha      # assemble dist-ha/custom_components/odl_designer (pytest refuses a stale one)
+npm run lint:ha       # ruff on ha/ and the integration
+npm run test:ha       # pytest, HA 2026.12.0 (fetches the pinned stock release first)
+npm run test:ha:min   # pytest, HA 2026.11.0 — the supported floor
 ```
+
+The HA legs need [`uv`](https://docs.astral.sh/uv/) and `unzip` on `PATH`.
+`tools/haStock.ts` downloads the stock OpenDisplay release named in
+`STOCK_RELEASE`, checks its sha256 before extracting, and caches it under
+`.cache/ha-stock/`. Each leg has its own virtualenv (`ha/.venv`,
+`ha/.venv-min-ha`).
 
 ## CI test reports
 
