@@ -18,15 +18,19 @@ describe('sendCallData', () => {
   })
 
   it('follows the live controls on every call — nothing is remembered', () => {
-    const first = sendCallData(elements, displaySpec, { ...liveContext, render: { dither: 0 } }, wwwDir)
+    const first = sendCallData(elements, displaySpec, { ...liveContext, render: { dither: 0, colorMode: 'bwr' } }, wwwDir)
     const second = sendCallData(
       elements,
       displaySpec,
-      { ...liveContext, render: { dither: 2 }, display: { width: 296, height: 128, rotation: 90 } },
+      { ...liveContext, render: { dither: 2, colorMode: 'bwr' }, display: { width: 296, height: 128, rotation: 90 } },
       wwwDir,
     )
     expect([first.dither, first.rotate]).toEqual(['none', 270])
     expect([second.dither, second.rotate]).toEqual(['ordered', 0])
+  })
+
+  it('refuses a display whose description is missing instead of assuming rotation 0', () => {
+    expect(() => sendCallData(elements, undefined, liveContext, wwwDir)).toThrow(/description/)
   })
 
   it('never mutates the frozen designer context or the elements', () => {
@@ -44,20 +48,42 @@ describe('renderRequestBody', () => {
     expect(body.payload).toBe(elements)
   })
 
-  it('previews the Virtual display by geometry, rotate 0', () => {
+  it('previews the Virtual display by geometry and the colour mode the user picked, rotate 0', () => {
     expect(renderRequestBody(elements, undefined, { ...liveContext, targetId: undefined })).toEqual({
-      display: { width: 128, height: 296 },
+      display: { width: 128, height: 296, color_scheme: 1 },
       payload: elements,
       background: 'white',
       dither: 'ordered',
       rotate: 0,
     })
   })
+
+  it('maps every designer colour mode onto the e-paper colour scheme it paints', () => {
+    const scheme = (colorMode: 'bw' | 'bwr' | 'bwy' | 'four' | 'six') =>
+      renderRequestBody(elements, undefined, {
+        ...liveContext,
+        targetId: undefined,
+        render: { dither: 2, colorMode },
+      }).display?.color_scheme
+    expect([scheme('bw'), scheme('bwr'), scheme('bwy'), scheme('four'), scheme('six')]).toEqual([0, 1, 2, 3, 4])
+  })
+
+  it('refuses a Virtual RGB preview: RGB has no e-paper palette', () => {
+    expect(() =>
+      renderRequestBody(elements, undefined, { ...liveContext, targetId: undefined, render: { dither: 2, colorMode: 'rgb' } }),
+    ).toThrow(/RGB/)
+  })
+
+  it('refuses a display whose description is missing instead of assuming rotation 0', () => {
+    expect(() => renderRequestBody(elements, undefined, liveContext)).toThrow(/description/)
+  })
 })
 
 describe('ditherName', () => {
   it('maps the designer numbers to drawcustom names (names only since stock 4.0)', () => {
-    expect([ditherName(0), ditherName(1), ditherName(2)]).toEqual(['none', 'ordered', 'ordered'])
+    // Before names, OpenDisplay's numbers were epaper-dithering's DitherMode
+    // values (6.x: NONE = 0, BURKES = 1, ORDERED = 2).
+    expect([ditherName(0), ditherName(1), ditherName(2)]).toEqual(['none', 'burkes', 'ordered'])
   })
 })
 

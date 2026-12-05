@@ -6,7 +6,7 @@
  * is remembered between callbacks.
  */
 import { stringify } from 'yaml'
-import type { HostDisplaySpec, HostDisplayGeometry, HostRenderOptions } from '../embed/index.ts'
+import type { HostColorMode, HostDisplaySpec, HostDisplayGeometry, HostRenderOptions } from '../embed/index.ts'
 import { expandPayloadImages } from './localPaths.ts'
 import { rotateDeltaFor } from './rotation.ts'
 
@@ -21,16 +21,40 @@ export interface RequestContext {
 }
 
 /**
- * The designer's numeric dither (`0` flat, `1`/`2` ordered halftone) as a
- * drawcustom dither NAME — since stock 4.0 the service accepts names only.
+ * The designer's numeric dither as a drawcustom dither NAME — since stock 4.0
+ * the service accepts names only. The numbers are the ones OpenDisplay used
+ * before names: epaper-dithering 6's `DitherMode` (`0` none, `1` burkes,
+ * `2` ordered). The designer's own control produces `0` and `2`.
  */
-export function ditherName(dither: number): 'none' | 'ordered' {
-  return dither === 0 ? 'none' : 'ordered'
+const DITHER_NAMES = { 0: 'none', 1: 'burkes', 2: 'ordered' } as const
+
+export function ditherName(dither: 0 | 1 | 2): 'none' | 'burkes' | 'ordered' {
+  return DITHER_NAMES[dither]
+}
+
+/**
+ * The designer's colour modes as py-opendisplay `ColorScheme` values — the
+ * ideal palette the companion dithers a Virtual display onto. `rgb` is the
+ * designer's full-colour preview: no e-paper panel has that palette.
+ */
+const COLOR_SCHEMES: Record<Exclude<HostColorMode, 'rgb'>, number> = {
+  bw: 0,
+  bwr: 1,
+  bwy: 2,
+  four: 3,
+  six: 4,
+}
+
+export function colorSchemeFor(colorMode: HostColorMode): number {
+  if (colorMode === 'rgb') {
+    throw new Error('RGB has no e-paper palette to preview on; pick a display colour mode')
+  }
+  return COLOR_SCHEMES[colorMode]
 }
 
 export interface RenderRequestBody {
   device_id?: string
-  display?: { width: number; height: number }
+  display?: { width: number; height: number; color_scheme: number }
   payload: unknown[]
   background: 'white'
   dither: string
@@ -40,7 +64,7 @@ export interface RenderRequestBody {
 /**
  * Body for `POST /api/odl_designer/render`. The Virtual display (no
  * `targetId`) has no device: its geometry is already the final orientation,
- * so `rotate` is 0.
+ * so `rotate` is 0, and its palette is the colour mode the user picked.
  */
 export function renderRequestBody(
   elements: unknown[],
@@ -49,7 +73,8 @@ export function renderRequestBody(
 ): RenderRequestBody {
   const common = { payload: elements, background: 'white' as const, dither: ditherName(context.render.dither) }
   if (!context.targetId) {
-    return { display: { width: context.display.width, height: context.display.height }, ...common, rotate: 0 }
+    const { width, height } = context.display
+    return { display: { width, height, color_scheme: colorSchemeFor(context.render.colorMode) }, ...common, rotate: 0 }
   }
   return { device_id: context.targetId, ...common, rotate: rotateDeltaFor(displaySpec, context.display.rotation) }
 }

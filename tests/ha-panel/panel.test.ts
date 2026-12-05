@@ -20,14 +20,14 @@ vi.mock('../../src/embed/index.ts', () => ({
   },
 }))
 
-const { PANEL_TAG, RENDER_URL } = await import('../../src/ha-panel/panel')
+const { PANEL_TAG, PERSISTENCE_KEY, RENDER_URL } = await import('../../src/ha-panel/panel')
 
 const SPEC = { pixelWidth: 296, pixelHeight: 128, rotationDegrees: 90, colorScheme: 1 }
 const DISPLAYS = { displays: [{ id: 'dev1', label: 'Kitchen', display: SPEC }], www_dir: '/config/www' }
 const CONTEXT = {
   targetId: 'dev1',
   display: { width: 128, height: 296, rotation: 0 as const },
-  render: { dither: 2 as const },
+  render: { dither: 2 as const, colorMode: 'bwr' as const },
   variables: { color: 'red' },
 }
 const PAYLOAD = '- type: dlimg\n  url: /local/pic.png\n  x: 0\n  y: 0\n- type: text\n  value: "{{ color }}"\n  x: 1\n  y: 1\n'
@@ -132,5 +132,42 @@ describe('odl-designer-panel', () => {
     expect(send().disabledReason).toBeUndefined()
     mounted.options!.onStatusChange!({ yamlValid: false, yamlErrorSummary: 'line 2', lastEditAt: 1 } as never)
     expect(send().disabledReason).toContain('line 2')
+  })
+
+  it('keeps the design in its own browser store, so sidebar navigation does not lose it', async () => {
+    await connect(fakeHass(async () => DISPLAYS))
+    expect(mounted.options!.persistence).toEqual({ key: PERSISTENCE_KEY })
+  })
+
+  it('unmounts on pagehide so the last edit is flushed before a reload', async () => {
+    await connect(fakeHass(async () => DISPLAYS))
+    const handle = mounted.handle!
+    window.dispatchEvent(new Event('pagehide'))
+    expect(handle.destroy).toHaveBeenCalled()
+  })
+
+  it('refuses to send to a display whose description is missing instead of assuming rotation 0', async () => {
+    await connect(fakeHass(async () => DISPLAYS))
+    const send = () => mounted.handle!.setActions.mock.lastCall?.[0].find((a: { id: string }) => a.id === 'send')
+    mounted.options!.onTargetSelected!('unknown-device')
+    expect(send().disabledReason).toMatch(/description/)
+    await expect(mounted.options!.renderPreview!(PAYLOAD, { ...CONTEXT, targetId: 'unknown-device' })).rejects.toThrow(
+      /description/,
+    )
+  })
+
+  it('offers Home Assistant’s sidebar menu on narrow layouts', async () => {
+    const panel = (await connect(fakeHass(async () => DISPLAYS))) as HTMLElement & { narrow: boolean }
+    const topbar = panel.shadowRoot!.querySelector<HTMLElement>('.topbar')!
+    expect(topbar.hidden).toBe(true)
+    panel.narrow = true
+    expect(topbar.hidden).toBe(false)
+    const toggled = vi.fn()
+    document.addEventListener('hass-toggle-menu', toggled)
+    panel.shadowRoot!.querySelector<HTMLButtonElement>('.menu')!.click()
+    document.removeEventListener('hass-toggle-menu', toggled)
+    expect(toggled).toHaveBeenCalledTimes(1)
+    panel.narrow = false
+    expect(topbar.hidden).toBe(true)
   })
 })

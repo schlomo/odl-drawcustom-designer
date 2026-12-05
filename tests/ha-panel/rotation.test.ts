@@ -15,8 +15,9 @@ describe('rotateDeltaFor', () => {
     expect(rotateDeltaFor({ rotationDegrees: 270 }, 0)).toBe(90)
   })
 
-  it('treats a missing spec or a non-number as 0', () => {
-    expect(rotateDeltaFor(undefined, 90)).toBe(90)
-    expect(rotateDeltaFor({}, Number.NaN)).toBe(0)
+  it('refuses a missing spec or base rotation instead of assuming 0', () => {
+    expect(() => rotateDeltaFor(undefined, 90)).toThrow(/description/)
+    expect(() => rotateDeltaFor({}, 90)).toThrow(/rotation/)
+    expect(() => rotateDeltaFor({ rotationDegrees: 45 }, 90)).toThrow(/rotation/)
   })
 })

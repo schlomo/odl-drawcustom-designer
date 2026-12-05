@@ -35,10 +35,19 @@ import {
 } from './hostData.ts'
 import { containKeyEvents } from './keyContainment.ts'
 import { haTemplateRenderer, prerenderElements } from './templatePrerender.ts'
-import { installUnsavedWorkWarning } from './unsavedWork.ts'
 
 export const PANEL_TAG = 'odl-designer-panel'
 export const RENDER_URL = '/api/odl_designer/render'
+/**
+ * The designer's browser store for this panel (`MountOptions.persistence`):
+ * IndexedDB is per origin, so this is per Home Assistant instance and browser.
+ */
+export const PERSISTENCE_KEY = 'home-assistant-panel'
+/** What Home Assistant's own `ha-menu-button` fires to open the sidebar. */
+export const TOGGLE_MENU_EVENT = 'hass-toggle-menu'
+
+const MENU_ICON =
+  '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z"/></svg>'
 
 const CSS = `
 :host{display:block;position:relative;height:100vh;height:100dvh;overflow:hidden;box-sizing:border-box;font-family:var(--ha-font-family-body,system-ui,sans-serif);color:var(--primary-text-color,#1c1917);background:var(--primary-background-color,#fafaf9)}
@@ -47,6 +56,10 @@ const CSS = `
 .mount>*{width:100%!important;height:100%!important;max-width:none!important;box-sizing:border-box}
 .error{padding:12px 16px;color:var(--error-color,#db4437);border-bottom:1px solid var(--error-color,#db4437)}
 .error[hidden]{display:none}
+.topbar{display:flex;align-items:center;gap:8px;height:48px;padding:0 4px;flex:0 0 auto;border-bottom:1px solid var(--divider-color,#e7e5e4);background:var(--app-header-background-color,var(--primary-background-color,#fafaf9));color:var(--app-header-text-color,var(--primary-text-color,#1c1917));font-size:20px}
+.topbar[hidden]{display:none}
+.menu{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border:0;border-radius:50%;background:transparent;color:inherit;cursor:pointer}
+.menu:focus-visible{outline:2px solid var(--primary-color,#03a9f4)}
 `
 
 /** YAML 1.2 core schema, so a key `y` stays a key (1.1 would booleanize it). */
@@ -63,6 +76,7 @@ const HOST_DATA_MAX_WAIT_MS = 1000
 
 export class OdlDesignerPanel extends HTMLElement {
   private _hass: HomeAssistant | null = null
+  private _narrow = false
   private handle: MountHandle | null = null
   private pushTimer: ReturnType<typeof setTimeout> | null = null
   private pushBurstStartedAt = 0
@@ -94,12 +108,33 @@ export class OdlDesignerPanel extends HTMLElement {
     return this._hass
   }
 
+  /**
+   * Home Assistant sets this on phone-width layouts, where it hides its
+   * sidebar: then the panel shows the same menu button HA's own panels do.
+   */
+  set narrow(value: boolean) {
+    this._narrow = Boolean(value)
+    const topbar = this.shadowRoot?.querySelector<HTMLElement>('.topbar')
+    if (topbar) topbar.hidden = !this._narrow
+  }
+
+  get narrow(): boolean {
+    return this._narrow
+  }
+
   connectedCallback(): void {
     const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' })
     if (!root.querySelector('.host')) {
-      root.innerHTML = `<style>${CSS}</style><div class="host"><div class="error" hidden></div><div class="mount"></div></div>`
+      root.innerHTML =
+        `<style>${CSS}</style><div class="host">` +
+        `<div class="topbar" hidden><button class="menu" type="button" aria-label="Open the Home Assistant sidebar">${MENU_ICON}</button><span>ODL Designer</span></div>` +
+        `<div class="error" hidden></div><div class="mount"></div></div>`
+      root.querySelector('.menu')!.addEventListener('click', () => {
+        this.dispatchEvent(new Event(TOGGLE_MENU_EVENT, { bubbles: true, composed: true }))
+      })
     }
-    this.disposers.push(containKeyEvents(this), installUnsavedWorkWarning(window, () => this.handle))
+    this.narrow = this._narrow
+    this.disposers.push(containKeyEvents(this), this.flushOnPageHide())
     void this.mountDesigner()
   }
 
@@ -114,6 +149,27 @@ export class OdlDesignerPanel extends HTMLElement {
     this.yamlValid = true
     this.yamlErrorSummary = undefined
     this.sending = false
+  }
+
+  /**
+   * A reload or tab close is no destroy(): the designer's debounced write of
+   * the last edit would be lost. Unmounting on `pagehide` flushes it; a page
+   * restored from the back/forward cache mounts again from the kept design.
+   */
+  private flushOnPageHide(): () => void {
+    const hide = () => {
+      this.handle?.destroy()
+      this.handle = null
+    }
+    const show = (event: PageTransitionEvent) => {
+      if (event.persisted && this.isConnected) void this.mountDesigner()
+    }
+    window.addEventListener('pagehide', hide)
+    window.addEventListener('pageshow', show)
+    return () => {
+      window.removeEventListener('pagehide', hide)
+      window.removeEventListener('pageshow', show)
+    }
   }
 
   private showError(message: string | null): void {
@@ -137,6 +193,7 @@ export class OdlDesignerPanel extends HTMLElement {
       this.showError(null)
       this.wwwDir = result.www_dir
       this.displaySpecs = new Map(result.displays.map((d) => [d.id, d.display]))
+      this.pushActions()
       return result
     } catch (err) {
       this.showError(`ODL Designer cannot read the OpenDisplay displays: ${errorMessage(err)}`)
@@ -150,7 +207,9 @@ export class OdlDesignerPanel extends HTMLElement {
       ? `Fix the YAML errors first${this.yamlErrorSummary ? `: ${this.yamlErrorSummary}` : ''}`
       : !this.selectedTargetId
         ? 'No display selected'
-        : undefined
+        : !this.displaySpecs.has(this.selectedTargetId)
+          ? 'This display’s description is not loaded; reload the page'
+          : undefined
     return [
       {
         id: COPY_ACTION,
@@ -182,6 +241,8 @@ export class OdlDesignerPanel extends HTMLElement {
     try {
       this.handle = mount(mountEl, {
         payload: '[]\n',
+        // Sidebar navigation destroys this element: the work must outlive it.
+        persistence: { key: PERSISTENCE_KEY },
         demo: HA_DEMO,
         states: collectStates(this._hass),
         theme: themeOf(this._hass),

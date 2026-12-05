@@ -215,3 +215,37 @@ async def test_allowlisted_url_passes_the_source_guard(hass: HomeAssistant) -> N
     assert not source_guard(hass, is_admin=False)(
         "url", "https://images.example/ok/pic.png"
     )
+
+
+@pytest.mark.parametrize(
+    ("color_scheme", "fill", "expected"),
+    [
+        (0, "red", None),
+        (1, "red", (255, 0, 0)),
+        (2, "yellow", (255, 255, 0)),
+        (3, "yellow", (255, 255, 0)),
+        (3, "red", (255, 0, 0)),
+    ],
+)
+async def test_virtual_display_renders_the_chosen_colour_scheme(
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    color_scheme: int,
+    fill: str,
+    expected: tuple[int, int, int] | None,
+) -> None:
+    """The Virtual display dithers onto the ideal palette of the scheme the user picked."""
+    block = {**CORNER, "fill": fill}
+    status, image = await render(
+        await hass_client(),
+        {
+            "display": {"width": 60, "height": 30, "color_scheme": color_scheme},
+            "payload": [block],
+        },
+    )
+    assert status == 200, image
+    pixel = image.convert("RGB").getpixel((10, 10))
+    if expected is None:
+        assert pixel in {(0, 0, 0), (255, 255, 255)}
+    else:
+        assert pixel == expected
