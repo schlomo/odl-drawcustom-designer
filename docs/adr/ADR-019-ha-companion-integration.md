@@ -44,7 +44,17 @@ Facts that shaped the design (measured, not assumed):
   not a side-effect-free preview.
 - HA panels are mounted in `ha-panel-custom`, which is **not positioned**: a
   panel host with `position:absolute; inset:0` covers the sidebar (found in the
-  live smoke of this PR; the fork's panel had the same CSS).
+  live smoke of this PR). The fork used the same host CSS but did not show the
+  bug: its `connectedCallback` also set its **parent's** `position:relative`
+  and `height:100%` (restored on disconnect) — read in the fork's source, not
+  observed live. The first port dropped that parent patch; the companion now
+  sizes itself instead and never touches the parent.
+- Home Assistant installs the requirements of an integration's
+  `dependencies` **and** `after_dependencies`
+  (`homeassistant/requirements.py`, `_async_process_integration`). With
+  `opendisplay` in `after_dependencies`, a host where only the built-in
+  integration resolves would get core's pinned `py-opendisplay==8.3.1`
+  processed on our behalf.
 
 ## Decision
 
@@ -57,12 +67,27 @@ Facts that shaped the design (measured, not assumed):
   (`opendisplay` = py-opendisplay, `odl_renderer`) is already installed by
   stock's own requirements. `ha/tests/test_stock_release.py` proves the locked
   test environment satisfies the pinned stock release's requirements.
-- `after_dependencies: ["opendisplay", "recorder"]` (ordering only), **not**
-  `dependencies` — see Context. Stock presence is checked explicitly
-  (`stock.async_stock_problem`): not installed / only the built-in core
-  integration / version < 4.0.0 each abort the config flow with a translated
-  reason and, at setup, raise a translated `ConfigEntryError` plus a repair
-  issue (`stock_missing`) that is deleted again once stock is fine.
+- `after_dependencies: ["recorder"]` only. `opendisplay` is in neither
+  `dependencies` nor `after_dependencies` (Context: both install
+  requirements); no ordering on stock is needed, because setup only checks
+  the integration and its libraries and displays are read per request.
+- Stock presence is checked explicitly (`stock.async_stock_problem`), in this
+  order: not installed / only the built-in core integration → `stock_missing`;
+  the designer fork (manifest name contains "(fork:" or the integration has a
+  `designer/` directory) → `stock_fork`; version < 4.0.0 → `stock_missing`;
+  then `async_get_integration_with_requirements` and an import of
+  `opendisplay`, `opendisplay.models.config_json` and `odl_renderer` in the
+  import executor — a missing library is `stock_missing` too. Each aborts the
+  config flow with a translated reason and, at setup, raises a translated
+  `ConfigEntryError` plus a repair issue that is deleted once stock is fine
+  and when the entry is removed.
+- **Nothing stock-dependent is imported before that check.** `__init__.py`,
+  `config_flow.py` and `stock.py` import no stock library at module level;
+  the views and the WebSocket command live in `endpoints.py`, imported in the
+  import executor only after the check passed. Otherwise a host without
+  stock's libraries fails with `ModuleNotFoundError` before any translated
+  message can show (`test_config_flow.py` evicts the modules and removes each
+  library to prove it).
 
 ### One coupling module
 
@@ -95,10 +120,22 @@ The render view runs `odl_renderer.generate_image` and py-opendisplay's
 `prepare_image` **in the executor**, with the **send path's defaults** pinned
 in `const.py` and asserted against stock's schema (`test_send_parity.py`).
 It never calls stock's `dry-run` (that overwrites the entity picture) and never
-dispatches to stock entities. Pixel parity with what stock would send is a
-test, not a claim: `test_rotation_parity.py` compares the companion PNG with
-the frame stock's own `_prepare_frame` produced during a real `drawcustom`
-dry-run, for every base rotation × user rotation.
+dispatches to stock entities. The PNG is the **logical drawing surface** the
+embed preview contract asks for (`src/embed/types.ts`, `HostDisplayGeometry`:
+"never the raw physical panel size"): py-opendisplay's `preview_image` of the
+device-facing frame, as stock's own preview does. Pixel parity with what
+stock would send is a test, not a claim: `test_rotation_parity.py` compares
+the PNG with `preview_image` of the frame stock's own `_prepare_frame`
+produced during a real `drawcustom` dry-run, **and** turns the PNG back onto
+the panel grid and compares it with that frame, for every base rotation ×
+user rotation.
+
+Accepted limit (maintainer ruling, 2026-12-05): an upright preview cannot tell
+a 90° from a 270° mounting. No extra machinery preserves it.
+
+The Virtual display has no device: the panel sends its size and the
+py-opendisplay colour scheme of the colour mode the user picked
+(`HostRenderOptions.colorMode`; `rgb` is refused — no e-paper palette).
 
 ### Sending goes through stock's public action
 
@@ -120,6 +157,42 @@ send until that lands). Fonts are looked up in `<config>/www/fonts`,
 `<config>/media/fonts`, `/media/fonts`. The panel sets `hostOwnsAssets`:
 uploads are off because the browser's IndexedDB is not where HA renders from
 (AGENTS.md "write affordance" rule).
+
+### Who may read what (`access.py`) — pending maintainer confirmation
+
+The allowlists are the outer limit for everyone, checked on the
+**symlink-resolved** path. Inside them, **non-administrators** may read only
+what Home Assistant already shows every user: `<config>/www` (public as
+`/local/`), the media directories and the font directories; any other
+allowlisted directory and every URL fetch are **administrator-only**, for the
+asset view (raw bytes) and the render (dithered pixels) alike. A refusal reads
+"… is not available to non-administrator users …" whether the file exists
+or not. This is a deliberate policy call baked in for the maintainer to
+confirm.
+
+- **Fonts by name:** odl-renderer loads a name found in its `font_dirs`
+  without calling `allow_source`, so a symlinked font file or font directory
+  would escape the policy. The render therefore passes **no** `font_dirs`:
+  `render.vet_fonts` resolves every `font`/`font_name` itself, checks the
+  resolved file with `may_read_file`, and hands the renderer the absolute
+  path (which the renderer checks again). A name found nowhere is left to the
+  renderer's bundled fonts. The asset view uses the same `access.find_font`.
+- **Plot history** goes through the requesting user's `POLICY_READ` per
+  entity, the filter Home Assistant's history API applies; a refused entity
+  is an explicit render error, never an empty plot. `duration` is bounded to
+  31 days (`MAX_PLOT_DURATION_SECONDS`; the recorder keeps 10 by default).
+
+### Work survives navigation (persistence)
+
+Sidebar navigation destroys the panel element. The panel mounts with the
+embed `persistence: { key: "home-assistant-panel" }` option (a domain-neutral
+addition to the public `MountOptions`, docs/embedding.md): the design and the
+shared variables live in their own IndexedDB database,
+`odl-drawcustom-designer-mount-home-assistant-panel`, never the standalone
+designer's. Simulator values are not kept while a host pushes states (they
+are the host's). The picked display is not kept. Pending writes flush on
+`destroy()`, and the panel destroys its mount on `pagehide` so a reload
+loses nothing; a back/forward-cache restore mounts again.
 
 ### Panel frontend: no vendored bundle
 
@@ -147,7 +220,12 @@ The companion reads `build.json` at setup and registers the static path with
 long-lived cache headers; the panel `module_url` carries `?v=<token>`. A
 source checkout without assembly fails setup loudly (`FrontendNotAssembled`).
 The panel's custom element is `display:block; position:relative;
-height:100dvh` — never absolutely positioned (Context).
+height:100dvh` — never absolutely positioned, and it never styles its parent
+(Context). When Home Assistant sets `narrow`, a top bar shows a menu button
+that dispatches `hass-toggle-menu` (bubbling, composed), as HA's own panels
+do. The displays list is re-read when the device registry object changes;
+a failed read is retried on the next update, and only the newest read may
+land.
 
 **The tested procedure is the shipped procedure:** pytest runs against the
 **assembled** directory, not the source tree, and refuses to run when the
@@ -176,8 +254,12 @@ Two jobs in `.github/workflows/pages.yml`, no logic in YAML:
 
 - `ha-companion`: `npm ci`, `build:ha`, `lint:ha`, `test:ha`, `test:ha:min`.
 - `ha-validate`: `home-assistant/actions/hassfest` and `hacs/action`
-  (`category: integration`, ignoring `hacsjson` until PR 2 and `brands topics`
-  until the maintainer supplies an icon and repository topics).
+  (`category: integration`, ignoring only `hacsjson` until PR 2).
+
+Brand images (`custom_components/odl_designer/brand/`, HA 2026.3+ and HACS's
+`brands` check) are derived from the maintainer's own logo
+`src/assets/logo.webp` by `ha/tools/brand_images.py` (`npm run brand:ha`);
+`test_brand_images.py` fails when a committed image is stale.
 
 The release pipeline (`auto-release.yml`, `tools/createRelease.ts`, npm and
 pages jobs) is **unchanged** in this PR.
@@ -197,10 +279,9 @@ pages jobs) is **unchanged** in this PR.
   and `unzip` on `PATH`.
 - `src/ha-panel/` is not part of the npm package and adds nothing to the
   embed public surface.
-- Known limits: the panel has no narrow-mode menu button (same as the fork);
-  "Display preview" on the **Virtual display** renders black/white (MONO)
-  whatever the canvas colour mode — the panel sends only width/height for it; templates are pre-rendered through HA's
-  `render_template` (live states, not mocks).
+- Known limits: the upright preview cannot tell a 90° from a 270° mounting;
+  work is kept per browser, and the picked display is not; templates are
+  pre-rendered through HA's `render_template` (live states, not mocks).
 
 ## Alternatives considered
 

@@ -54,14 +54,23 @@ To remove: delete the integration entry, then the
   loaded. Picking one locks size and colours to that display; rotation stays
   your choice. **Virtual display** is a free canvas.
 - **Display preview** renders the payload in Home Assistant, the same way
-  the send will (dither, palette, rotation), and shows the result.
-  For the Virtual display it renders black/white.
+  the send will (dither, palette), and shows it upright, as you designed it.
+  For the Virtual display it uses the colour mode you picked (black/white,
+  red, yellow, four or six colours); RGB has no e-paper palette and is
+  refused.
 - **Send to display** calls `opendisplay.drawcustom` for the picked display.
   Templates (`{{ … }}`) are rendered by Home Assistant with live states first.
 - **Copy action YAML** copies the equivalent action call, for automations and
   scripts. Copying needs a secure context (HTTPS or `localhost`); on plain
   HTTP the button is disabled and its tooltip says why.
 - **Load Demo** loads a demo that uses only entities every install has.
+- **Your work is kept** in this browser while you use other sidebar pages,
+  reload, or close the tab: the design and the shared variables (states
+  are Home Assistant's own, never simulated) (browser storage `odl-drawcustom-designer-mount-home-assistant-panel`,
+  separate from the standalone designer's). The picked display is not kept;
+  pick it again after a reload. Another browser or device starts empty.
+- On a phone-width layout, the panel's top bar has the menu button that opens
+  Home Assistant's sidebar.
 
 ## Images and fonts
 
@@ -71,9 +80,20 @@ To remove: delete the integration entry, then the
 - Any file the preview reads must be in an allowed directory
   (`allowlist_external_dirs`, `<config>/www` is allowed by default), any URL
   must be in `allowlist_external_urls`, both in `configuration.yaml`.
-  Otherwise the preview says which source is not allowed.
+  Otherwise the preview says which source is not allowed. Symlinks are
+  followed first: a link pointing outside the allowed directories is refused.
+- **Non-administrators** may use files in `/local/` (`<config>/www`), the
+  media folders and the font folders only — what Home Assistant already shows
+  every user. Other allowlisted directories and every URL are for
+  administrators; a non-admin gets "… is not available to non-administrator
+  users", the same answer whether the file exists or not. (Policy pending
+  maintainer confirmation, ADR-019.)
+- A `plot` shows only entities you may read (the same rule as Home
+  Assistant's history panel); another entity is an error naming it. A plot's
+  `duration` is limited to 31 days.
 - Fonts are found by name in `<config>/www/fonts`, `<config>/media/fonts` and
-  `/media/fonts`, or by an absolute path inside an allowed directory.
+  `/media/fonts`, or by an absolute path inside an allowed directory; a name
+  found nowhere uses the renderer's bundled font of that name (`ppb`, `rbm`).
 - Uploading images or fonts in the designer's Content tab is turned off:
   files must be on the Home Assistant host, where the send path reads them.
 
@@ -95,8 +115,9 @@ guess. Sending is unaffected, since it uses stock's public action.
 - Display discovery depends on stock's private cache layout (above).
 - The preview enforces the allowlists; stock 4.0.0's own send does not yet,
   so a payload can send but not preview.
-- On narrow (phone) layouts the panel has no sidebar menu button; use the
-  browser's back navigation.
+- The preview shows the design upright, so it cannot tell a display
+  mounted at 90° from one at 270°; check the real display after a send.
+- Work is kept per browser, not per Home Assistant user or device.
 - Only `drawcustom` sends are supported; the built-in `upload_image` is not.
 
 ## Migrating from the designer fork
@@ -113,14 +134,22 @@ the designer into its own `opendisplay` integration):
 3. **Install the companion** (above), restart, add **ODL Designer**.
 
 The fork's own designer panel disappears with step 1; the companion's
-"ODL Designer" panel replaces it. Designs saved in the browser (IndexedDB) are
-per URL and do not carry over — export the YAML first if you need it.
+"ODL Designer" panel replaces it. Designs the fork's panel kept in the
+browser do not carry over — copy the YAML out of the fork's panel first if
+you need it.
+
+If the fork is still installed, adding ODL Designer stops with "ODL Designer
+found the designer fork instead of OpenDisplay" and a repair issue links
+here.
 
 ## Troubleshooting
 
 | Symptom | Cause |
 |---------|-------|
-| "ODL Designer needs the OpenDisplay custom integration: …" | Stock missing, built-in only, or older than 4.0.0. |
+| "ODL Designer needs the OpenDisplay custom integration: …" | Stock missing, built-in only, older than 4.0.0, or its libraries are not installed (restart once after installing stock). |
+| "ODL Designer found the designer fork instead of OpenDisplay" | The fork is installed; follow "Migrating from the designer fork". |
+| "… is not available to non-administrator users" | The source is outside `/local/`, media and font folders; move it there or ask an administrator. |
+| Preview: "plot: you may not read the history of …" | Your user may not read that entity. |
 | Display list empty | No stock config entry is loaded (device asleep and never cached, or entry disabled). |
 | "OpenDisplay entry '…' has no data['cached_state']['config']" | Stock entry exists but has not cached the device's config yet (let stock connect to the device once), or a newer stock release changed its layout (report it). |
 | Preview: "… is not allowed" | Add the directory/URL to `allowlist_external_dirs` / `allowlist_external_urls`. |
