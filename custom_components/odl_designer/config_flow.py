@@ -21,7 +21,8 @@ class OdlDesignerConfigFlow(ConfigFlow, domain=DOMAIN):
         """Confirm activation, or abort when the stock integration is unusable."""
         if (problem := await stock.async_stock_problem(self.hass)) is not None:
             return self.async_abort(
-                reason="stock_missing", description_placeholders={"problem": problem}
+                reason=problem.translation_key,
+                description_placeholders={"problem": problem.problem},
             )
         if user_input is not None:
             return self.async_create_entry(title=TITLE, data={})

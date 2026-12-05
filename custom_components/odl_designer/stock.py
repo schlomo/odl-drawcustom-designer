@@ -16,7 +16,9 @@ companion needs the custom one, which overrides it.
 
 from __future__ import annotations
 
-from typing import Any
+from dataclasses import dataclass
+import importlib
+from typing import TYPE_CHECKING, Any
 
 from awesomeversion import AwesomeVersion
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
@@ -24,12 +26,26 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import CONNECTION_BLUETOOTH
-from homeassistant.loader import IntegrationNotFound, async_get_integration
-from opendisplay import GlobalConfig
-from opendisplay.models.config_json import config_from_json
+from homeassistant.loader import (
+    Integration,
+    IntegrationNotFound,
+    async_get_integration,
+)
+from homeassistant.requirements import (
+    RequirementsNotFound,
+    async_get_integration_with_requirements,
+)
+
+if TYPE_CHECKING:
+    from opendisplay import GlobalConfig
 
 STOCK_DOMAIN = "opendisplay"
 STOCK_MIN_VERSION = AwesomeVersion("4.0.0")
+# Libraries the companion imports that only stock's requirements install.
+# Nothing in this module or in the package `__init__` imports them at module
+# level: the stock check must be able to run, and to say what is wrong, on
+# a Home Assistant where they are absent.
+STOCK_LIBRARIES = ("opendisplay", "opendisplay.models.config_json", "odl_renderer")
 
 _CACHED_STATE = "cached_state"
 _CONFIG = "config"
@@ -43,16 +59,61 @@ class DisplayNotAvailable(HomeAssistantError):
     """A device id does not name a loaded stock display."""
 
 
-async def async_stock_problem(hass: HomeAssistant) -> str | None:
-    """Return why the installed stock integration is unusable, or None if it is fine."""
+@dataclass(frozen=True)
+class StockProblem:
+    """Why the companion cannot work: a translation key and its `problem` text."""
+
+    translation_key: str
+    problem: str
+
+
+def _is_fork(integration: Integration) -> bool:
+    """Recognise the designer fork, which installs under the stock domain.
+
+    Its release builds stamp `(fork: owner/repo)` into the manifest name;
+    every build of it, source installs included, carries a `designer/`
+    package that stock does not have. Its versions (`4.0.0-designer-v2.42`)
+    sort below 4.0.0, so without this the user would read "too old".
+    """
+    return "(fork:" in integration.name or (integration.file_path / "designer").is_dir()
+
+
+async def async_stock_problem(hass: HomeAssistant) -> StockProblem | None:
+    """Return why the stock integration is unusable, or None once it is usable.
+
+    "Usable" includes its libraries: they are installed through stock's own
+    requirements (never the built-in integration's) and then imported, so
+    everything the companion imports afterwards is known to load.
+    """
     try:
         integration = await async_get_integration(hass, STOCK_DOMAIN)
     except IntegrationNotFound:
-        return "not installed"
+        return StockProblem("stock_missing", "not installed")
     if integration.is_built_in:
-        return "only the built-in Home Assistant OpenDisplay integration is installed"
+        return StockProblem(
+            "stock_missing",
+            "only the built-in Home Assistant OpenDisplay integration is installed",
+        )
+    if await hass.async_add_executor_job(_is_fork, integration):
+        return StockProblem("stock_fork", f"{integration.name} {integration.version}")
     if integration.version is None or integration.version < STOCK_MIN_VERSION:
-        return f"version {integration.version} is older than {STOCK_MIN_VERSION}"
+        return StockProblem(
+            "stock_missing",
+            f"version {integration.version} is older than {STOCK_MIN_VERSION}",
+        )
+    try:
+        await async_get_integration_with_requirements(hass, STOCK_DOMAIN)
+    except RequirementsNotFound as err:
+        return StockProblem(
+            "stock_missing", f"its requirements could not be installed: {err}"
+        )
+    for name in STOCK_LIBRARIES:
+        try:
+            await hass.async_add_import_executor_job(importlib.import_module, name)
+        except ImportError as err:
+            return StockProblem(
+                "stock_missing", f"its library {name} cannot be imported: {err}"
+            )
     return None
 
 
@@ -70,6 +131,9 @@ def display_config(entry: ConfigEntry) -> GlobalConfig:
             f"['{_CONFIG}']; the installed opendisplay integration stores its "
             "device config differently than this ODL Designer version expects"
         )
+    # Function-level: see STOCK_LIBRARIES. Imported by async_stock_problem first.
+    from opendisplay.models.config_json import config_from_json
+
     try:
         config = config_from_json(cached[_CONFIG])
     except (KeyError, TypeError, ValueError) as err:

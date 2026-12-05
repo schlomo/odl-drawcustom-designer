@@ -7,18 +7,26 @@
     },
     "abort": {
       "single_instance_allowed": "[%key:common::config_flow::abort::single_instance_allowed%]",
-      "stock_missing": "ODL Designer needs the OpenDisplay custom integration 4.0.0 or later (github.com/OpenDisplay/Home_Assistant_Integration), installed and loaded beside it. Problem: {problem}."
+      "stock_missing": "ODL Designer needs the OpenDisplay custom integration 4.0.0 or later (github.com/OpenDisplay/Home_Assistant_Integration), installed and loaded beside it. Problem: {problem}.",
+      "stock_fork": "ODL Designer needs the stock OpenDisplay custom integration, but the designer fork is installed under its name ({problem}). Remove the fork and install stock OpenDisplay 4.0.0 or later: see \"Migrating from the designer fork\" in docs/ha-companion.md."
     }
   },
   "exceptions": {
     "stock_missing": {
       "message": "ODL Designer needs the OpenDisplay custom integration 4.0.0 or later. Problem: {problem}."
+    },
+    "stock_fork": {
+      "message": "ODL Designer needs the stock OpenDisplay custom integration, but the designer fork is installed under its name ({problem}). Remove the fork and install stock OpenDisplay 4.0.0 or later: see \"Migrating from the designer fork\" in docs/ha-companion.md."
     }
   },
   "issues": {
     "stock_missing": {
       "title": "ODL Designer cannot find the OpenDisplay integration",
       "description": "ODL Designer works beside the OpenDisplay custom integration 4.0.0 or later (github.com/OpenDisplay/Home_Assistant_Integration). Problem: {problem}. Install or update OpenDisplay, restart Home Assistant, then reload ODL Designer."
+    },
+    "stock_fork": {
+      "title": "ODL Designer found the designer fork instead of OpenDisplay",
+      "description": "ODL Designer needs the stock OpenDisplay custom integration, but the designer fork is installed under its name ({problem}). Remove the fork and install stock OpenDisplay 4.0.0 or later: see \"Migrating from the designer fork\" in docs/ha-companion.md. Your OpenDisplay config entries and devices survive the switch."
     }
   }
 }

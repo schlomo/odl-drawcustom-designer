@@ -1,7 +1,7 @@
 {
   "domain": "odl_designer",
   "name": "ODL Designer",
-  "after_dependencies": ["opendisplay", "recorder"],
+  "after_dependencies": ["recorder"],
   "codeowners": ["@schlomo"],
   "config_flow": true,
   "dependencies": ["frontend", "http", "panel_custom", "websocket_api"],
