@@ -39,10 +39,12 @@ def _hacs_json() -> dict[str, Any]:
 
 
 def _files(root: Path) -> dict[str, bytes]:
+    # Importing the assembled integration during the test run writes
+    # __pycache__ into it; the zip tool refuses those, so they are not shipped.
     return {
         path.relative_to(root).as_posix(): path.read_bytes()
         for path in root.rglob("*")
-        if path.is_file()
+        if path.is_file() and "__pycache__" not in path.parts
     }
 
 
