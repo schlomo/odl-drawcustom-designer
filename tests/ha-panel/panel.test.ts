@@ -58,6 +58,10 @@ async function connect(hass: ReturnType<typeof fakeHass>) {
   return panel
 }
 
+function targetIds(targets: unknown): string[] {
+  return (targets as { id: string }[]).map((target) => target.id)
+}
+
 beforeEach(() => {
   mounted.options = undefined
 })
@@ -169,5 +173,60 @@ describe('odl-designer-panel', () => {
     expect(toggled).toHaveBeenCalledTimes(1)
     panel.narrow = false
     expect(topbar.hidden).toBe(true)
+  })
+  it('retries the displays after a failed read even if the device registry did not change', async () => {
+    let fail = true
+    const hass = fakeHass(async () => {
+      if (fail) throw { code: 'unknown_error', message: 'connection lost' }
+      return DISPLAYS
+    })
+    const panel = (await connect(hass)) as HTMLElement & { hass: unknown }
+    expect(mounted.options!.targets).toEqual([])
+    fail = false
+    vi.useFakeTimers()
+    try {
+      panel.hass = { ...hass } // same `devices` object: the registry did not change
+      await vi.advanceTimersByTimeAsync(1000)
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(hass.callWS).toHaveBeenCalledTimes(2)
+    expect(targetIds(mounted.handle!.setTargets.mock.lastCall?.[0])).toEqual(['dev1'])
+    expect(panel.shadowRoot!.querySelector<HTMLElement>('.error')!.hidden).toBe(true)
+  })
+
+  it('never lets an older displays answer overwrite a newer one', async () => {
+    const answers: ((value: unknown) => void)[] = []
+    let first = true
+    const hass = fakeHass(() => {
+      if (first) {
+        first = false
+        return Promise.resolve(DISPLAYS)
+      }
+      return new Promise((resolve) => answers.push(resolve))
+    })
+    const panel = (await connect(hass)) as HTMLElement & { hass: unknown }
+    vi.useFakeTimers()
+    try {
+      panel.hass = { ...hass, devices: { older: true } }
+      await vi.advanceTimersByTimeAsync(1000)
+      panel.hass = { ...hass, devices: { newer: true } }
+      await vi.advanceTimersByTimeAsync(1000)
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(answers).toHaveLength(2)
+    const newer = { displays: [{ id: 'dev2', label: 'Hall', display: SPEC }], www_dir: '/config/www' }
+    answers[1]!(newer)
+    await Promise.resolve()
+    await Promise.resolve()
+    answers[0]!(DISPLAYS)
+    await Promise.resolve()
+    await Promise.resolve()
+    const pushed = mounted.handle!.setTargets.mock.calls.map(([targets]) => targetIds(targets))
+    expect(pushed).toEqual([['dev2']])
+    mounted.options!.onTargetSelected!('dev2')
+    const send = mounted.handle!.setActions.mock.lastCall?.[0].find((a: { id: string }) => a.id === 'send')
+    expect(send.disabledReason).toBeUndefined()
   })
 })

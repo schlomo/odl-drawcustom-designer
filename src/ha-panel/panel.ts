@@ -80,7 +80,13 @@ export class OdlDesignerPanel extends HTMLElement {
   private handle: MountHandle | null = null
   private pushTimer: ReturnType<typeof setTimeout> | null = null
   private pushBurstStartedAt = 0
+  // The device registry object the shown displays were read for: set only
+  // once a read succeeds, so a failed read is retried on the next update.
   private lastDevices: unknown = undefined
+  // The registry object a read is in flight for, and that read's number:
+  // only the newest read may land; disconnecting invalidates all of them.
+  private loadingDevices: unknown = undefined
+  private displaysRead = 0
   private displaySpecs = new Map<string, HostDisplaySpec>()
   private wwwDir: string | null = null
   private selectedTargetId: string | null = null
@@ -145,6 +151,8 @@ export class OdlDesignerPanel extends HTMLElement {
     this.handle?.destroy()
     this.handle = null
     this.lastDevices = undefined
+    this.loadingDevices = undefined
+    this.displaysRead++
     this.selectedTargetId = null
     this.yamlValid = true
     this.yamlErrorSummary = undefined
@@ -187,15 +195,23 @@ export class OdlDesignerPanel extends HTMLElement {
   private async loadDisplays(): Promise<DisplaysResult | null> {
     const hass = this._hass
     if (!hass) return null
-    this.lastDevices = hass.devices
+    const devices = hass.devices
+    const read = ++this.displaysRead
+    this.loadingDevices = devices
+    const current = () => read === this.displaysRead
     try {
       const result = await hass.callWS<DisplaysResult>({ type: DISPLAYS_COMMAND })
+      if (!current()) return null
+      this.lastDevices = devices
+      this.loadingDevices = undefined
       this.showError(null)
       this.wwwDir = result.www_dir
       this.displaySpecs = new Map(result.displays.map((d) => [d.id, d.display]))
       this.pushActions()
       return result
     } catch (err) {
+      if (!current()) return null
+      this.loadingDevices = undefined
       this.showError(`ODL Designer cannot read the OpenDisplay displays: ${errorMessage(err)}`)
       return null
     }
@@ -281,7 +297,8 @@ export class OdlDesignerPanel extends HTMLElement {
     handle.setStates(collectStates(this._hass))
     // The device registry object is replaced on every registry change:
     // re-read the displays only then, not on every state change.
-    if (this._hass?.devices !== this.lastDevices) {
+    const devices = this._hass?.devices
+    if (devices !== this.lastDevices && devices !== this.loadingDevices) {
       const displays = await this.loadDisplays()
       if (displays && this.handle === handle) handle.setTargets(targetsFrom(displays))
     }
