@@ -51,7 +51,9 @@ To remove: delete the integration entry, then the
 ## Using it
 
 - **Display** picker: lists every OpenDisplay display whose config entry is
-  loaded. Picking one locks size and colours to that display; rotation stays
+  loaded, and follows changes live: a display set up, reconfigured or
+  unloaded while the panel is open appears, updates or disappears without a
+  reload. Picking one locks size and colours to that display; rotation stays
   your choice. **Virtual display** is a free canvas.
 - **Display preview** renders the payload in Home Assistant, the same way
   the send will (dither, palette), and shows it upright, as you designed it.
@@ -69,8 +71,16 @@ To remove: delete the integration entry, then the
   are Home Assistant's own, never simulated) (browser storage `odl-drawcustom-designer-mount-home-assistant-panel`,
   separate from the standalone designer's). The picked display is not kept;
   pick it again after a reload. Another browser or device starts empty.
-- On a phone-width layout, the panel's top bar has the menu button that opens
-  Home Assistant's sidebar.
+  If the browser cannot keep it, the panel says so instead of losing it
+  quietly: "This browser does not keep the designer's work" (no IndexedDB,
+  e.g. some private windows), "Your saved work could not be loaded" (the
+  stored work is left untouched and nothing is written over it), or "Your
+  work is not being saved in this browser" (a write failed; editing goes on
+  and the notice clears once a write succeeds). While work is not being
+  kept, leaving or reloading the page with edits asks for confirmation.
+- When Home Assistant hides its sidebar (phone-width layout, or the sidebar
+  set to "always hidden"), the panel's top bar has the menu button that
+  opens it.
 
 ## Images and fonts
 
@@ -91,9 +101,16 @@ To remove: delete the integration entry, then the
 - A `plot` shows only entities you may read (the same rule as Home
   Assistant's history panel); another entity is an error naming it. A plot's
   `duration` is limited to 31 days.
+- **Images are bounded** in the preview: an image decoding to more than
+  25,000,000 pixels (e.g. 5000×5000) is refused with its size, before it is
+  decoded. URL images are bounded only by the renderer's download size cap.
 - Fonts are found by name in `<config>/www/fonts`, `<config>/media/fonts` and
-  `/media/fonts`, or by an absolute path inside an allowed directory; a name
-  found nowhere uses the renderer's bundled font of that name (`ppb`, `rbm`).
+  `/media/fonts` — the folders stock's `drawcustom` searches — or by an
+  absolute path inside an allowed directory; a name found nowhere uses the
+  renderer's bundled font of that name (`ppb`, `rbm`). Fonts in those three
+  folders are readable by **every** user, administrator or not, also when the
+  folder is a symlink (the link is resolved first, and only for fonts: an
+  image reached through a symlinked font folder is still refused).
 - Uploading images or fonts in the designer's Content tab is turned off:
   files must be on the Home Assistant host, where the send path reads them.
 
@@ -113,11 +130,23 @@ guess. Sending is unaffected, since it uses stock's public action.
 ## Limits
 
 - Display discovery depends on stock's private cache layout (above).
-- The preview enforces the allowlists; stock 4.0.0's own send does not yet,
-  so a payload can send but not preview.
+- The preview is deliberately stricter than stock 4.0.0's send, which
+  reads any file or URL the payload names. So a payload can send but not
+  preview when it uses:
+  - a file outside `allowlist_external_dirs` or a URL outside
+    `allowlist_external_urls` (administrators too);
+  - as a non-administrator, a source outside `/local/`, the media folders
+    and the font folders;
+  - a `plot` of an entity your user may not read, or a `duration` over 31
+    days;
+  - an image over 25,000,000 pixels.
+  Fonts are the exception: whatever stock finds in its font folders, the
+  preview finds too, for every user.
 - The preview shows the design upright, so it cannot tell a display
   mounted at 90° from one at 270°; check the real display after a send.
-- Work is kept per browser, not per Home Assistant user or device.
+- Work is kept per browser, not per Home Assistant user or device. Tabs of
+  the same browser share it: with the panel open in two tabs, the last edit
+  in either one is what a reload brings back.
 - Only `drawcustom` sends are supported; the built-in `upload_image` is not.
 
 ## Migrating from the designer fork
@@ -146,7 +175,9 @@ here.
 
 | Symptom | Cause |
 |---------|-------|
-| "ODL Designer needs the OpenDisplay custom integration: …" | Stock missing, built-in only, older than 4.0.0, or its libraries are not installed (restart once after installing stock). |
+| "ODL Designer needs the OpenDisplay custom integration: …" | Stock missing, built-in only, or older than 4.0.0. |
+| ODL Designer shows "Failed to set up, will retry" with "… its requirements could not be installed" | Stock's libraries could not be installed (e.g. no network at start-up); Home Assistant retries by itself, no repair issue is raised. |
+| "This browser does not keep the designer's work" / "Your saved work could not be loaded" / "Your work is not being saved in this browser" | See "Your work is kept" above. |
 | "ODL Designer found the designer fork instead of OpenDisplay" | The fork is installed; follow "Migrating from the designer fork". |
 | "… is not available to non-administrator users" | The source is outside `/local/`, media and font folders; move it there or ask an administrator. |
 | Preview: "plot: you may not read the history of …" | Your user may not read that entity. |

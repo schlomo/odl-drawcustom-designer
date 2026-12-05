@@ -105,14 +105,25 @@ entries the **real pinned stock release** set up (see Testing).
 - Panel registered in `async_setup_entry` (`panel_custom`, `require_admin:
   False`, sidebar "ODL Designer", `mdi:draw`), removed in `async_unload_entry`.
 - HTTP views (`/api/odl_designer/render`, `/api/odl_designer/asset`) and the
-  WebSocket command `odl_designer/displays` require auth. HA cannot unregister
+  WebSocket subscription `odl_designer/subscribe_displays` require auth. HA cannot unregister
   views, so they are registered once and answer **404** while no entry is
   loaded. Static files (`/odl_designer_static/…`) are the only unauthenticated
   path.
-- Capabilities come from the companion's own `odl_designer/displays` command
-  (stock entities are never queried for them): one `targets` entry per LOADED
-  stock display, mapped to ADR-018's `HostDisplaySpec` (base rotation applied,
-  palette from py-opendisplay's measured palette).
+- Capabilities come from the companion's own `odl_designer/subscribe_displays`
+  subscription (stock entities are never queried for them): one `targets`
+  entry per LOADED stock display, mapped to ADR-018's `HostDisplaySpec` (base
+  rotation applied, palette from py-opendisplay's measured palette). It sends
+  the current list on subscribe and again whenever a stock config entry
+  changes (`SIGNAL_CONFIG_ENTRY_CHANGED`: load, unload, `cached_state`
+  update) or the device registry does; sends are serialized and an unchanged
+  list is not resent. The panel calls `setTargets` per event and drops events
+  and unsubscribes from a previous connection, so a slow answer for a
+  disconnected panel can never mount it with an empty or stale list. A
+  one-shot read was replaced because a display set up while the panel was
+  open stayed invisible until a reload.
+- A failed install of stock's requirements (e.g. offline at boot) raises
+  `ConfigEntryNotReady`, so HA retries setup; the other stock problems stay
+  fatal with a repair issue.
 
 ### Preview is the companion's own render
 
@@ -170,13 +181,30 @@ asset view (raw bytes) and the render (dithered pixels) alike. A refusal reads
 or not. This is a deliberate policy call baked in for the maintainer to
 confirm.
 
-- **Fonts by name:** odl-renderer loads a name found in its `font_dirs`
-  without calling `allow_source`, so a symlinked font file or font directory
-  would escape the policy. The render therefore passes **no** `font_dirs`:
-  `render.vet_fonts` resolves every `font`/`font_name` itself, checks the
-  resolved file with `may_read_file`, and hands the renderer the absolute
-  path (which the renderer checks again). A name found nowhere is left to the
-  renderer's bundled fonts. The asset view uses the same `access.find_font`.
+- **Fonts: stock parity for everyone.** Stock 4.0.0's `drawcustom` loads
+  fonts by name from `<config>/www/fonts`, `<config>/media/fonts` and
+  `/media/fonts` for any caller, with no allowlist. A preview that refused
+  what the send uses is a false error, so the **resolved** font directories
+  are readable in their own right, for administrators and non-administrators
+  (`access.may_read_font`): a file whose symlink-resolved path lies inside a
+  resolved font directory is a readable font, which also follows a font
+  directory that is itself a symlink. Outside them, the normal file rule
+  applies (a symlinked font FILE pointing elsewhere is still refused). The
+  exemption is for fonts only: an image under a font directory goes through
+  `may_read_file`. odl-renderer loads a name found in its `font_dirs`
+  without calling `allow_source`, so the render still passes **no**
+  `font_dirs`: `render.vet_fonts` resolves every `font`/`font_name` itself,
+  checks it with `may_read_font`, and admits exactly those vetted paths in
+  `source_guard`. A name found nowhere is left to the renderer's bundled
+  fonts. The asset view uses the same `find_font` / `may_read_font`.
+- **Images are bounded:** a `dlimg` decoding to more than
+  `MAX_SOURCE_PIXELS` (25,000,000) is refused before decoding, its size read
+  from the header (data: URIs and readable files). URL images are bounded
+  only by odl-renderer's download cap.
+- **Deliberate divergences from stock's send** are listed in
+  docs/ha-companion.md "Limits": allowlists for administrators too, the
+  non-administrator share, plot permissions and the 31-day cap, the image
+  bound.
 - **Plot history** goes through the requesting user's `POLICY_READ` per
   entity, the filter Home Assistant's history API applies; a refused entity
   is an explicit render error, never an empty plot. `duration` is bounded to
@@ -193,6 +221,22 @@ designer's. Simulator values are not kept while a host pushes states (they
 are the host's). The picked display is not kept. Pending writes flush on
 `destroy()`, and the panel destroys its mount on `pagehide` so a reload
 loses nothing; a back/forward-cache restore mounts again.
+
+The keyed store (`src/embed/mountStore.ts`) fails visibly, never silently:
+
+- no IndexedDB: persistence is off and the mount shows a notice;
+- a failed open or read: persistence is off for that mount and **nothing is
+  written**, so stored work that a newer designer wrote, or that failed to
+  load for a transient reason, is never overwritten; a keyed store is also
+  never deleted on an open failure (`wipeOnOpenFailure: false`) — only the
+  standalone store keeps its wipe-and-recover path;
+- a failed write: one console error and a notice; editing goes on, a later
+  successful write clears it.
+
+`DesignerStatus.persisting` tells the host whether work is being kept; the
+panel warns on `beforeunload` only for unsaved edits while it is not. The
+store's database connection is closed through the mount's one teardown list
+after pending writes settle, on `destroy()` and on a failed mount alike.
 
 ### Panel frontend: no vendored bundle
 
