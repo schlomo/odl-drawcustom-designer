@@ -32,7 +32,7 @@ export async function writeVariablesToDb(
     .filter((entry): entry is [string, string] => typeof entry[1] === 'string')
     .map(([name, value]) => ({ name, value }))
 
-  variableWriteChain = variableWriteChain.then(() =>
+  const written = variableWriteChain.then(() =>
     database.transaction('rw', database.variables, async () => {
       await database.variables.clear()
       if (rows.length > 0) {
@@ -40,8 +40,9 @@ export async function writeVariablesToDb(
       }
     }),
   )
-
-  return variableWriteChain
+  // The failure is this caller's; the next write must still run.
+  variableWriteChain = written.catch(() => {})
+  return written
 }
 
 /** Test helper — wait until queued variable writes finish. */
