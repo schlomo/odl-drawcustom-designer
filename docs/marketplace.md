@@ -127,7 +127,12 @@ folder), `country` (works everywhere), `hacs` (read but not compared).
    (at least one release) is met by the existing releases already. PR 1
    history: the first run (`ignore: hacsjson brands`) passed 7 of 8 checks,
    `topics` failed until the maintainer set topics; `brands` passed once
-   the brand images landed. Note: the `22.5.0` tag pins the action wrapper
+   the brand images landed. `integration_categories` passed with a warning
+   ("The integration manifest has no categories") until #204 added
+   `"categories": ["diy_makers.boards_hardware"]`, the category Home
+   Assistant's own OpenDisplay integration uses; HACS validates it against
+   its `INTEGRATION_CATEGORIES` list and hassfest accepts the key for custom
+   integrations. Note: the `22.5.0` tag pins the action wrapper
    only; it pulls the `ghcr.io/hacs/action:main` image, so the checks
    themselves float.
 3. **`v`-prefixed tags — settled, no change needed.** This repo tags
@@ -277,10 +282,9 @@ The catalog's automated checks, as `hacs/default`'s workflows define them
 - `lint.yml` ("Lint"): **JQ** (every category file parses), **JSON
   schema**, **Sorted** (`scripts/is_sorted.py`, `str.casefold` order).
 
-One non-failing finding to fix before submitting: the HACS action warns
-"The integration manifest has no categories". It is a warning, not a
-failure, but a reviewer will see it. Fix it in the integration's
-`manifest.json`.
+The HACS action's one earlier warning ("The integration manifest has no
+categories") is fixed: the manifest declares a category (experiment 2).
+Check the linked run is warning-free before submitting.
 
 ## Remaining maintainer actions
 

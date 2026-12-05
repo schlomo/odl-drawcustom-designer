@@ -747,24 +747,75 @@ export function useProjectState(
   )
 
   // A debounced write that has not fired yet is the newest work. An embedding
-  // host may destroy the mount at any moment (navigation): flush, never drop.
-  const pendingWritesRef = useRef(new Map<'mocks' | 'variables' | 'session', () => void>())
-  const scheduleWrite = useCallback((channel: 'mocks' | 'variables' | 'session', write: () => void) => {
+  // host may destroy the mount at any moment (navigation), and a hidden page
+  // may never run another timer: flush, never drop.
+  type WriteChannel = 'mocks' | 'variables' | 'session'
+  const pendingWritesRef = useRef(new Map<WriteChannel, { write: () => void; timer: number }>())
+  // Writes handed to the store and not settled yet, and channels whose last
+  // write failed: the edit is kept only once neither holds anything.
+  const inFlightWritesRef = useRef(0)
+  const failedWritesRef = useRef(new Set<WriteChannel>())
+  const issueWrite = useCallback((channel: WriteChannel, write: () => Promise<unknown> | void) => {
+    const written = write()
+    if (!written) return
+    inFlightWritesRef.current += 1
+    void written
+      .then(
+        () => failedWritesRef.current.delete(channel),
+        (error: unknown) => {
+          failedWritesRef.current.add(channel)
+          console.error('Failed to keep the design in this browser', error)
+        },
+      )
+      .finally(() => {
+        inFlightWritesRef.current -= 1
+      })
+  }, [])
+  const flushPendingWrites = useCallback(() => {
     const pending = pendingWritesRef.current
-    pending.set(channel, write)
-    const timer = window.setTimeout(() => {
-      pending.delete(channel)
+    for (const { write, timer } of pending.values()) {
+      window.clearTimeout(timer)
       write()
-    }, 250)
-    return () => window.clearTimeout(timer)
-  }, [])
-  useEffect(() => {
-    const pending = pendingWritesRef.current
-    return () => {
-      for (const write of pending.values()) write()
-      pending.clear()
     }
+    pending.clear()
   }, [])
+  const scheduleWrite = useCallback(
+    (channel: WriteChannel, write: () => Promise<unknown> | void) => {
+      const pending = pendingWritesRef.current
+      const run = () => issueWrite(channel, write)
+      const timer = window.setTimeout(() => {
+        pending.delete(channel)
+        run()
+      }, 250)
+      pending.set(channel, { write: run, timer })
+      return () => window.clearTimeout(timer)
+    },
+    [issueWrite],
+  )
+  useEffect(() => flushPendingWrites, [flushPendingWrites])
+  useEffect(() => {
+    if (!persistLocally) return
+    const flushWhenHidden = () => {
+      if (document.visibilityState === 'hidden') flushPendingWrites()
+    }
+    document.addEventListener('visibilitychange', flushWhenHidden)
+    return () => document.removeEventListener('visibilitychange', flushWhenHidden)
+  }, [flushPendingWrites, persistLocally])
+
+  /**
+   * `DesignerStatus.persisted`: the store is keeping the work and every edit
+   * so far has been committed to it — nothing debounced, nothing in flight,
+   * no failed write. Read at call time (refs), like `getStatus()` itself.
+   */
+  const isWorkPersisted = useCallback(
+    () =>
+      persistenceRef.current != null &&
+      (persistenceRef.current.isActive?.() ?? true) &&
+      pendingWritesRef.current.size === 0 &&
+      inFlightWritesRef.current === 0 &&
+      failedWritesRef.current.size === 0,
+    [],
+  )
 
   useEffect(() => {
     if (!persistLocally) {
@@ -2180,6 +2231,7 @@ export function useProjectState(
     setSessionName,
     /** Why this mount's work is not being kept in the browser, or `null`. */
     persistenceNotice,
+    isWorkPersisted,
     /**
      * What the imported payload had to have made explicit, or `null` — the
      * shell's one-time info notice (maintainer ruling: "we normalize y to 0

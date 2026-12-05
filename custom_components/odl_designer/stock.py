@@ -16,6 +16,7 @@ companion needs the custom one, which overrides it.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 import importlib
 from typing import TYPE_CHECKING, Any
@@ -65,9 +66,6 @@ class StockProblem:
 
     translation_key: str
     problem: str
-    # A failed requirements install (e.g. offline at boot) may succeed later:
-    # setup retries instead of failing for good.
-    transient: bool = False
 
 
 def _is_fork(integration: Integration) -> bool:
@@ -107,10 +105,11 @@ async def async_stock_problem(hass: HomeAssistant) -> StockProblem | None:
     try:
         await async_get_integration_with_requirements(hass, STOCK_DOMAIN)
     except RequirementsNotFound as err:
+        # HA remembers a failed pip install (`install_failure_history`) and
+        # refuses later attempts without running pip until a restart, so a
+        # setup retry could never succeed: say so instead.
         return StockProblem(
-            "stock_missing",
-            f"its requirements could not be installed: {err}",
-            transient=True,
+            "stock_requirements", f"its requirements could not be installed: {err}"
         )
     for name in STOCK_LIBRARIES:
         try:
@@ -162,6 +161,25 @@ def device_for_entry(hass: HomeAssistant, entry: ConfigEntry) -> dr.DeviceEntry:
         f"OpenDisplay entry '{entry.title}' has no device with Bluetooth "
         f"connection {address}"
     )
+
+
+def is_stock_device_event(hass: HomeAssistant, data: Mapping[str, Any]) -> bool:
+    """Return whether a device registry event concerns a stock entry's device.
+
+    Checks the device's config entries now, before a removal (`device`) and
+    before an update moved it (`changes`).
+    """
+    stock_ids = {
+        entry.entry_id for entry in hass.config_entries.async_entries(STOCK_DOMAIN)
+    }
+    if not stock_ids:
+        return False
+    entries: set[str] = set()
+    if (device := dr.async_get(hass).async_get(data["device_id"])) is not None:
+        entries |= device.config_entries
+    entries.update(data.get("device", {}).get("config_entries", ()))
+    entries.update(data.get("changes", {}).get("config_entries", ()))
+    return not stock_ids.isdisjoint(entries)
 
 
 def entry_for_device(hass: HomeAssistant, device_id: str) -> ConfigEntry:

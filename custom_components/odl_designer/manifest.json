@@ -2,6 +2,7 @@
   "domain": "odl_designer",
   "name": "ODL Designer",
   "after_dependencies": ["recorder"],
+  "categories": ["diy_makers.boards_hardware"],
   "codeowners": ["@schlomo"],
   "config_flow": true,
   "dependencies": ["frontend", "http", "panel_custom", "websocket_api"],

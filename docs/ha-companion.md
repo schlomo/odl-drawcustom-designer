@@ -113,7 +113,10 @@ the same zip a release attaches, versioned `0.0.0` for a local build.)
 - **Display** picker: lists every OpenDisplay display whose config entry is
   loaded, and follows changes live: a display set up, reconfigured or
   unloaded while the panel is open appears, updates or disappears without a
-  reload. Picking one locks size and colours to that display; rotation stays
+  reload. Until the first list arrives the panel says it is waiting for
+  it; a display that cannot be described (for example an unknown colour
+  scheme) is left out and named in a visible error, the others stay
+  usable. Picking one locks size and colours to that display; rotation stays
   your choice. **Virtual display** is a free canvas.
 - **Display preview** renders the payload in Home Assistant, the same way
   the send will (dither, palette), and shows it upright, as you designed it.
@@ -129,15 +132,19 @@ the same zip a release attaches, versioned `0.0.0` for a local build.)
 - **Your work is kept** in this browser while you use other sidebar pages,
   reload, or close the tab: the design and the shared variables (states
   are Home Assistant's own, never simulated) (browser storage `odl-drawcustom-designer-mount-home-assistant-panel`,
-  separate from the standalone designer's). The picked display is not kept;
-  pick it again after a reload. Another browser or device starts empty.
+  separate from the standalone designer's). The picked display is not kept:
+  with exactly one display it is picked again by itself, with several pick
+  it again after a reload or after visiting another sidebar page. Another
+  browser or device starts empty.
   If the browser cannot keep it, the panel says so instead of losing it
   quietly: "This browser does not keep the designer's work" (no IndexedDB,
   e.g. some private windows), "Your saved work could not be loaded" (the
   stored work is left untouched and nothing is written over it), or "Your
   work is not being saved in this browser" (a write failed; editing goes on
-  and the notice clears once a write succeeds). While work is not being
-  kept, leaving or reloading the page with edits asks for confirmation.
+  and the notice clears once a write succeeds). Leaving or reloading the
+  page asks for confirmation while an edit is not yet stored — for a
+  moment after each change, or for good while the browser does not keep
+  the work. Hiding the tab stores a waiting edit at once.
 - When Home Assistant hides its sidebar (phone-width layout, or the sidebar
   set to "always hidden"), the panel's top bar has the menu button that
   opens it.
@@ -163,11 +170,16 @@ the same zip a release attaches, versioned `0.0.0` for a local build.)
   `duration` is limited to 31 days.
 - **Images are bounded** in the preview: an image decoding to more than
   25,000,000 pixels (e.g. 5000×5000) is refused with its size, before it is
-  decoded. URL images are bounded only by the renderer's download size cap.
+  decoded. A file or `data:` image whose size cannot be read is refused
+  too, never decoded. URL images (administrators only) are bounded by the
+  renderer's 32 MB download cap and Pillow's own decompression-bomb limit
+  (about 179 million pixels), not by this bound.
 - Fonts are found by name in `<config>/www/fonts`, `<config>/media/fonts` and
   `/media/fonts` — the folders stock's `drawcustom` searches — or by an
-  absolute path inside an allowed directory; a name found nowhere uses the
-  renderer's bundled font of that name (`ppb`, `rbm`). Fonts in those three
+  absolute path inside an allowed directory; a name found in none of them
+  uses the renderer's built-in font of that name (`ppb`, `rbm`, with or
+  without `.ttf`). Any other name found nowhere fails the preview with "font
+  … not found", as it fails stock's send. Fonts in those three
   folders are readable by **every** user, administrator or not, also when the
   folder is a symlink (the link is resolved first, and only for fonts: an
   image reached through a symlinked font folder is still refused).
@@ -204,6 +216,9 @@ guess. Sending is unaffected, since it uses stock's public action.
   preview finds too, for every user.
 - The preview shows the design upright, so it cannot tell a display
   mounted at 90° from one at 270°; check the real display after a send.
+- With several displays, the picked display is not restored after a reload
+  or sidebar navigation: the designer's embed surface has no way for the
+  panel to re-select one.
 - Work is kept per browser, not per Home Assistant user or device. Tabs of
   the same browser share it: with the panel open in two tabs, the last edit
   in either one is what a reload brings back.
@@ -236,13 +251,14 @@ here.
 | Symptom | Cause |
 |---------|-------|
 | "ODL Designer needs the OpenDisplay custom integration: …" | Stock missing, built-in only, or older than 4.0.0. |
-| ODL Designer shows "Failed to set up, will retry" with "… its requirements could not be installed" | Stock's libraries could not be installed (e.g. no network at start-up); Home Assistant retries by itself, no repair issue is raised. |
+| "Home Assistant could not install them … Restart Home Assistant once it is online" (repair issue "ODL Designer is waiting for the OpenDisplay libraries") | Stock's libraries could not be installed, usually because Home Assistant was offline while starting. Home Assistant does not retry a failed install until it restarts: restart it once it is online. |
 | "This browser does not keep the designer's work" / "Your saved work could not be loaded" / "Your work is not being saved in this browser" | See "Your work is kept" above. |
 | "ODL Designer found the designer fork instead of OpenDisplay" | The fork is installed; follow "Migrating from the designer fork". |
 | "… is not available to non-administrator users" | The source is outside `/local/`, media and font folders; move it there or ask an administrator. |
 | Preview: "plot: you may not read the history of …" | Your user may not read that entity. |
 | Display list empty | No stock config entry is loaded (device asleep and never cached, or entry disabled). |
 | "OpenDisplay entry '…' has no data['cached_state']['config']" | Stock entry exists but has not cached the device's config yet (let stock connect to the device once), or a newer stock release changed its layout (report it). |
+| Preview: "font … not found …" | The font is in none of the font folders and is not built in; stock's send would fail on it too. |
 | Preview: "… is not allowed" | Add the directory/URL to `allowlist_external_dirs` / `allowlist_external_urls`. |
 | Setup fails "… has no assembled panel" | The source tree was copied instead of `dist-ha/…` or the release zip. |
 | Marketplace install fails "file not downloaded" | The default branch was picked instead of a release (it is not installable), the release's `odl_designer.zip` was removed (report it; the maintainer re-runs the release job), or GitHub was unreachable or rate-limited the download (retry later; connecting GitHub in the Marketplace raises the limit). |

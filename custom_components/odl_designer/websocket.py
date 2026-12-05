@@ -4,12 +4,15 @@ A subscription, not a one-shot read: the companion no longer waits for stock
 (`opendisplay` is not in `after_dependencies`), so the panel may be open while
 stock entries are still setting up. The current list is sent at once, and a
 fresh one whenever a stock entry is added, removed, loads, unloads or changes
-its data, or the device registry changes (a renamed display).
+its data, or one of its devices changes in the device registry (a renamed
+display). Building the list never fails as a whole: a display that cannot be
+described is left out and named in the event's `error`.
 """
 
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Any
 
 from homeassistant.components import websocket_api
@@ -26,35 +29,63 @@ from . import stock
 from .capabilities import async_display_spec
 from .const import DOMAIN
 
+_LOGGER = logging.getLogger(__name__)
 
-async def async_list_displays(hass: HomeAssistant) -> list[dict[str, Any]]:
-    """Return every loaded stock display as a designer target (id, label, display spec)."""
+
+async def async_list_displays(
+    hass: HomeAssistant,
+) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    """Return every loaded stock display as a designer target, and the ones that failed.
+
+    One display that cannot be described never hides the others: it is left
+    out, and its problem is returned keyed by its config entry id.
+    """
     targets = []
+    problems: dict[str, str] = {}
     for entry in stock.loaded_entries(hass):
-        config = stock.display_config(entry)
-        device = stock.device_for_entry(hass, entry)
+        try:
+            config = stock.display_config(entry)
+            device = stock.device_for_entry(hass, entry)
+            spec = await async_display_spec(hass, config.displays[0])
+        except stock.StockLayoutError as err:
+            problems[entry.entry_id] = str(err)
+            continue
+        except Exception as err:
+            _LOGGER.debug(
+                "Stock entry %s cannot be shown", entry.entry_id, exc_info=True
+            )
+            problems[entry.entry_id] = (
+                f"OpenDisplay entry '{entry.title}' cannot be shown: "
+                f"{type(err).__name__}: {err}"
+            )
+            continue
         targets.append(
             {
                 "id": device.id,
                 "label": device.name_by_user or device.name or entry.title,
-                "display": await async_display_spec(hass, config.displays[0]),
+                "display": spec,
             }
         )
-    return sorted(targets, key=lambda target: target["label"].casefold())
+    return sorted(targets, key=lambda target: target["label"].casefold()), problems
 
 
-async def async_displays_message(hass: HomeAssistant) -> dict[str, Any]:
-    """Return one displays event: the targets, or why there are none."""
+async def async_displays_message(
+    hass: HomeAssistant,
+) -> tuple[dict[str, Any], dict[str, str]]:
+    """Return one displays event, and its problems keyed by config entry id."""
     try:
-        displays, error = await async_list_displays(hass), None
-    except stock.StockLayoutError as err:
-        displays, error = [], str(err)
-    return {
+        displays, problems = await async_list_displays(hass)
+    except Exception as err:
+        _LOGGER.debug("Cannot list the OpenDisplay displays", exc_info=True)
+        displays = []
+        problems = {"": f"cannot list the displays: {type(err).__name__}: {err}"}
+    message = {
         "displays": displays,
         # For expanding /local/ in what the panel sends to drawcustom.
         "www_dir": hass.config.path("www"),
-        "error": error,
+        "error": "; ".join(problems.values()) or None,
     }
+    return message, problems
 
 
 @websocket_api.websocket_command({"type": f"{DOMAIN}/subscribe_displays"})
@@ -67,22 +98,39 @@ async def ws_subscribe_displays(
         connection.send_error(msg["id"], "not_loaded", "ODL Designer is not set up")
         return
 
-    # One send at a time, each reading the state current when it runs: the
-    # last event is always the latest list, and an unchanged list is skipped.
-    lock = asyncio.Lock()
+    # Coalesced: one build runs at a time, and any number of changes during
+    # it cause exactly one more build, which reads the state current when it
+    # starts -- so the last event is always the latest list. An unchanged
+    # list is not resent.
     last: dict[str, Any] | None = None
+    reported: set[str] = set()  # logged once while they persist
+    stale = False
+    builder: asyncio.Task[None] | None = None
 
-    async def send() -> None:
-        nonlocal last
-        async with lock:
-            message = await async_displays_message(hass)
-            if message != last and msg["id"] in connection.subscriptions:
+    async def build() -> None:
+        nonlocal last, stale
+        while stale:
+            stale = False
+            message, problems = await async_displays_message(hass)
+            if msg["id"] not in connection.subscriptions:
+                return
+            for entry_id, problem in problems.items():
+                if problem not in reported:
+                    _LOGGER.error(
+                        "Display of stock entry %s: %s", entry_id or "-", problem
+                    )
+            reported.clear()
+            reported.update(problems.values())
+            if message != last:
                 last = message
                 connection.send_message(websocket_api.event_message(msg["id"], message))
 
     @callback
     def schedule() -> None:
-        hass.async_create_task(send(), eager_start=False)
+        nonlocal stale, builder
+        stale = True
+        if builder is None or builder.done():
+            builder = hass.async_create_task(build(), eager_start=False)
 
     @callback
     def entry_changed(_change: ConfigEntryChange, entry: ConfigEntry) -> None:
@@ -90,8 +138,9 @@ async def ws_subscribe_displays(
             schedule()
 
     @callback
-    def device_changed(_event: Event) -> None:
-        schedule()
+    def device_changed(event: Event[dr.EventDeviceRegistryUpdatedData]) -> None:
+        if stock.is_stock_device_event(hass, event.data):
+            schedule()
 
     unsubscribers = [
         async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, entry_changed),
@@ -102,10 +151,12 @@ async def ws_subscribe_displays(
     def unsubscribe() -> None:
         for unsub in unsubscribers:
             unsub()
+        if builder is not None:
+            builder.cancel()
 
     connection.subscriptions[msg["id"]] = unsubscribe
     connection.send_result(msg["id"])
-    await send()
+    schedule()
 
 
 def async_register(hass: HomeAssistant) -> None:

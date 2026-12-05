@@ -115,15 +115,28 @@ entries the **real pinned stock release** set up (see Testing).
   rotation applied, palette from py-opendisplay's measured palette). It sends
   the current list on subscribe and again whenever a stock config entry
   changes (`SIGNAL_CONFIG_ENTRY_CHANGED`: load, unload, `cached_state`
-  update) or the device registry does; sends are serialized and an unchanged
-  list is not resent. The panel calls `setTargets` per event and drops events
-  and unsubscribes from a previous connection, so a slow answer for a
-  disconnected panel can never mount it with an empty or stale list. A
-  one-shot read was replaced because a display set up while the panel was
-  open stayed invisible until a reload.
-- A failed install of stock's requirements (e.g. offline at boot) raises
-  `ConfigEntryNotReady`, so HA retries setup; the other stock problems stay
-  fatal with a repair issue.
+  update) or a device of a stock entry changes in the device registry
+  (other devices' events are ignored). Rebuilds are coalesced: one runs at a
+  time, any number of changes during it cause exactly one more, each reads
+  the state current when it starts, and an unchanged list is not resent. A
+  display that cannot be described is left out, logged with its entry id and
+  named in the event's `error`; even a failure outside any one display
+  becomes an error event, never a dead subscription. The panel mounts on
+  whatever comes first (first event, confirmed subscription, refusal), says
+  it is waiting until a list arrives, calls `setTargets` per event, and drops
+  events and unsubscribes from a previous connection, so a slow answer for
+  a disconnected panel can never mount it with an empty or stale list. A
+  refused subscription (e.g. the companion still starting) is retried on a
+  later `hass` whose config or connection changed — no timer. A one-shot
+  read was replaced because a display set up while the panel was open
+  stayed invisible until a reload.
+- A failed install of stock's requirements (e.g. offline at boot) is fatal
+  with a repair issue telling the user to restart Home Assistant once it is
+  online: HA records the failure (`install_failure_history`) and refuses
+  every later attempt without running pip until a restart, so a setup retry
+  could never succeed. HA's `async_clear_install_history` exists but clears
+  every integration's history; a custom integration has no business doing
+  that. A successful setup removes any earlier stock repair issue.
 
 ### Preview is the companion's own render
 
@@ -195,12 +208,18 @@ confirm.
   without calling `allow_source`, so the render still passes **no**
   `font_dirs`: `render.vet_fonts` resolves every `font`/`font_name` itself,
   checks it with `may_read_font`, and admits exactly those vetted paths in
-  `source_guard`. A name found nowhere is left to the renderer's bundled
-  fonts. The asset view uses the same `find_font` / `may_read_font`.
+  `source_guard`. A name found nowhere is left to the renderer only when it
+  is one of the renderer's built-in fonts; any other is a `RenderError`
+  naming the font (stock's send fails on it too, and the renderer's own
+  message would show server paths). The asset view uses the same `find_font` / `may_read_font`.
 - **Images are bounded:** a `dlimg` decoding to more than
   `MAX_SOURCE_PIXELS` (25,000,000) is refused before decoding, its size read
-  from the header (data: URIs and readable files). URL images are bounded
-  only by odl-renderer's download cap.
+  from the header (data: URIs and readable files). It fails closed: a data
+  URI is parsed exactly as odl-renderer parses it (base64 only, split at the
+  first `;base64,`), and a source whose size cannot be read is refused,
+  never handed to the decoder. URL images (administrators only) are bounded
+  by odl-renderer's 32 MB download cap and Pillow's decompression-bomb
+  limit only.
 - **Deliberate divergences from stock's send** are listed in
   docs/ha-companion.md "Limits": allowlists for administrators too, the
   non-administrator share, plot permissions and the 31-day cap, the image
@@ -218,7 +237,11 @@ addition to the public `MountOptions`, docs/embedding.md): the design and the
 shared variables live in their own IndexedDB database,
 `odl-drawcustom-designer-mount-home-assistant-panel`, never the standalone
 designer's. Simulator values are not kept while a host pushes states (they
-are the host's). The picked display is not kept. Pending writes flush on
+are the host's). The picked display is not kept: a single display is
+auto-adopted again (ADR-018), several need a pick. Restoring it would need
+new embed surface (an initial selected target id, or a `selectTarget()`
+handle method that counts as a host choice, not a user pick, so ADR-018's
+auto-adoption rules stay intact) — deliberately not added in this PR. Pending writes flush on
 `destroy()`, and the panel destroys its mount on `pagehide` so a reload
 loses nothing; a back/forward-cache restore mounts again.
 
@@ -233,8 +256,12 @@ The keyed store (`src/embed/mountStore.ts`) fails visibly, never silently:
 - a failed write: one console error and a notice; editing goes on, a later
   successful write clears it.
 
-`DesignerStatus.persisting` tells the host whether work is being kept; the
-panel warns on `beforeunload` only for unsaved edits while it is not. The
+`DesignerStatus.persisted` tells the host whether every edit has been
+committed to the store (nothing debounced, nothing in flight, no failed
+write); the panel warns on `beforeunload` for edits while it is false. The
+shell also writes a debounced edit at once when the page becomes hidden. The
+storage layer's per-table write chains no longer stay rejected after one
+failed write, so a later write — on any database — still runs. The
 store's database connection is closed through the mount's one teardown list
 after pending writes settle, on `destroy()` and on a failed mount alike.
 

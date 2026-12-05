@@ -227,12 +227,17 @@ export type HostThemePolicy = { owner: 'designer' } | { owner: 'host'; value: Em
  * the writers (the HA panel adapter will write HA storage instead).
  */
 export interface DesignerPersistence {
-  writeSession(payload: SessionWritePayload): void
-  writeMocks(mock: MockData): void
-  writeVariables(variables: StoredVariables): void
   /**
-   * Whether the work is currently being kept (`DesignerStatus.persisting`).
-   * Absent means always — the standalone adapter's writers.
+   * Each writer returns the write's promise when it issued one (the shell
+   * counts the edit as kept once it settles, `DesignerStatus.persisted`),
+   * or nothing when it wrote nothing.
+   */
+  writeSession(payload: SessionWritePayload): Promise<unknown> | void
+  writeMocks(mock: MockData): Promise<unknown> | void
+  writeVariables(variables: StoredVariables): Promise<unknown> | void
+  /**
+   * Whether the store is keeping the work at all (it may be opening, off or
+   * failing). Absent means always — the standalone adapter's writers.
    */
   isActive?(): boolean
   /** A plain-language notice while the work is not being kept, else `null`. */

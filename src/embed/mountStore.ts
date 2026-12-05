@@ -60,8 +60,9 @@ export function createMountStore(name: string, hostOwnsStates: boolean): MountSt
   const goOff = (title: string, detail?: string) =>
     setState({ kind: 'off', notice: { severity: 'warning', title, summary: OFF_SUMMARY, detail } })
 
-  const write = (run: () => Promise<unknown>) => {
-    if (state.kind !== 'active' && state.kind !== 'failing') return
+  /** Issue one write; the returned promise settles with it and never rejects (the failure is this store's to report). */
+  const write = (run: () => Promise<unknown>): Promise<unknown> | undefined => {
+    if (state.kind !== 'active' && state.kind !== 'failing') return undefined
     const settled = run().then(
       () => {
         if (state.kind === 'failing') setState({ kind: 'active' })
@@ -82,6 +83,7 @@ export function createMountStore(name: string, hostOwnsStates: boolean): MountSt
     )
     pending.add(settled)
     void settled.finally(() => pending.delete(settled))
+    return settled
   }
 
   return {
@@ -115,9 +117,7 @@ export function createMountStore(name: string, hostOwnsStates: boolean): MountSt
     },
     writeSession: (payload) => write(() => writeSessionToDb(payload, database)),
     // Pushed states are the host's: only Simulator values are the user's work.
-    writeMocks: (mock) => {
-      if (!hostOwnsStates) write(() => writeMocksToDb(mock, database))
-    },
+    writeMocks: (mock) => (hostOwnsStates ? undefined : write(() => writeMocksToDb(mock, database))),
     writeVariables: (variables) => write(() => writeVariablesToDb(variables, database)),
     isActive: () => state.kind === 'active',
     notice: () => (state.kind === 'off' || state.kind === 'failing' ? state.notice : null),

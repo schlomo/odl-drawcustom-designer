@@ -14,7 +14,7 @@ vi.mock('../../src/embed/index.ts', () => ({
       setTargets: vi.fn(),
       setTheme: vi.fn(),
       destroy: vi.fn(),
-      getStatus: vi.fn(() => ({ lastEditAt: null as number | null, persisting: true })),
+      getStatus: vi.fn(() => ({ lastEditAt: null as number | null, persisted: true })),
     }
     return mounted.handle
   },
@@ -34,6 +34,9 @@ const PAYLOAD = '- type: dlimg\n  url: /local/pic.png\n  x: 0\n  y: 0\n- type: t
 
 type DisplaysListener = (event: unknown) => void
 
+/** A subscription the server confirms without sending a list (yet). */
+const NO_EVENT = Symbol('no event')
+
 /**
  * `displays` answers each `odl_designer/subscribe_displays` subscription:
  * resolving sends that first event and confirms the subscription, rejecting
@@ -46,6 +49,7 @@ function fakeHass(displays: () => Promise<unknown>) {
     states: { 'sun.sun': { state: 'above_horizon', attributes: { friendly_name: 'Sun' } } },
     themes: { darkMode: true },
     dockedSidebar: 'docked' as string,
+    config: { components: ['opendisplay'] } as { components: string[] },
     callWS: vi.fn(async () => ({})),
     callService: vi.fn(async () => ({})),
     fetchWithAuth: vi.fn(async () => new Response(new Blob(['png']), { status: 200 })),
@@ -56,7 +60,8 @@ function fakeHass(displays: () => Promise<unknown>) {
       subscribeMessage: vi.fn(async (cb: (event: unknown) => void, message: Record<string, unknown>) => {
         if (message.type === 'odl_designer/subscribe_displays') {
           subscribers.push(cb)
-          cb(await displays())
+          const answer = await displays()
+          if (answer !== NO_EVENT) cb(answer)
           return () => {
             unsubscribed.push(cb)
           }
@@ -253,9 +258,9 @@ describe('odl-designer-panel', () => {
       window.dispatchEvent(event)
       return event.defaultPrevented
     }
-    mounted.handle!.getStatus.mockReturnValue({ lastEditAt: 1, persisting: true })
+    mounted.handle!.getStatus.mockReturnValue({ lastEditAt: 1, persisted: true })
     expect(unload()).toBe(false)
-    mounted.handle!.getStatus.mockReturnValue({ lastEditAt: 1, persisting: false })
+    mounted.handle!.getStatus.mockReturnValue({ lastEditAt: 1, persisted: false })
     expect(unload()).toBe(true)
   })
 
@@ -270,4 +275,44 @@ describe('odl-designer-panel', () => {
     expect(topbar.hidden).toBe(true)
   })
 
+
+  it('mounts at once with a visible wait while the confirmed subscription has sent no list yet', async () => {
+    const hass = fakeHass(async () => NO_EVENT)
+    const panel = await connect(hass)
+    expect(mounted.options!.targets).toEqual([])
+    const notice = panel.shadowRoot!.querySelector<HTMLElement>('.notice')!
+    expect(notice.hidden).toBe(false)
+    expect(notice.textContent).toMatch(/Waiting for the OpenDisplay displays/)
+    hass.emitDisplays(DISPLAYS)
+    expect(targetIds(mounted.handle!.setTargets.mock.calls.at(-1)![0])).toEqual(['dev1'])
+    expect(notice.hidden).toBe(true)
+  })
+
+  it('mounts and shows the error when the first list reports one', async () => {
+    const hass = fakeHass(async () => ({ displays: [], www_dir: '/config/www', error: "OpenDisplay entry 'X' cannot be shown: ValueError" }))
+    const panel = await connect(hass)
+    expect(mounted.options!.targets).toEqual([])
+    const banner = panel.shadowRoot!.querySelector<HTMLElement>('.error')!
+    expect(banner.hidden).toBe(false)
+    expect(banner.textContent).toContain("entry 'X' cannot be shown")
+  })
+
+  it('subscribes again after a refusal once Home Assistant loads another integration, not on every update', async () => {
+    let refuse = true
+    const hass = fakeHass(async () => {
+      if (refuse) throw { code: 'not_loaded', message: 'ODL Designer is not set up' }
+      return DISPLAYS
+    })
+    const panel = await connect(hass)
+    const banner = panel.shadowRoot!.querySelector<HTMLElement>('.error')!
+    await vi.waitFor(() => expect(banner.textContent).toContain('not set up'))
+    refuse = false
+    panel.hass = { ...hass, states: { ...hass.states } }
+    await Promise.resolve()
+    expect(hass.connection.subscribeMessage).toHaveBeenCalledTimes(1)
+    panel.hass = { ...hass, config: { components: ['opendisplay', 'odl_designer'] } }
+    await vi.waitFor(() => expect(hass.connection.subscribeMessage).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(targetIds(mounted.handle!.setTargets.mock.calls.at(-1)?.[0] ?? [])).toEqual(['dev1']))
+    expect(banner.hidden).toBe(true)
+  })
 })

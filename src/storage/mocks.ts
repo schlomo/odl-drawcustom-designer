@@ -57,7 +57,7 @@ export async function writeMocksToDb(
       return row
     })
 
-  mockWriteChain = mockWriteChain.then(() =>
+  const written = mockWriteChain.then(() =>
     database.transaction('rw', database.mocks, async () => {
       await database.mocks.clear()
       if (rows.length > 0) {
@@ -65,8 +65,9 @@ export async function writeMocksToDb(
       }
     }),
   )
-
-  return mockWriteChain
+  // The failure is this caller's; the next write must still run.
+  mockWriteChain = written.catch(() => {})
+  return written
 }
 
 /** Test helper — wait until queued mock writes finish. */

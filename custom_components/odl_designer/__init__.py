@@ -13,7 +13,7 @@ import importlib
 from homeassistant.components import frontend, panel_custom
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryError, ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryError
 from homeassistant.helpers import issue_registry as ir
 
 # Nothing imported here may import stock's libraries (stock.STOCK_LIBRARIES):
@@ -29,12 +29,6 @@ STOCK_ISSUE = "stock_missing"
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Register the panel and its endpoints."""
     if (problem := await stock.async_stock_problem(hass)) is not None:
-        if problem.transient:
-            raise ConfigEntryNotReady(
-                translation_domain=DOMAIN,
-                translation_key=problem.translation_key,
-                translation_placeholders={"problem": problem.problem},
-            )
         ir.async_create_issue(
             hass,
             DOMAIN,
