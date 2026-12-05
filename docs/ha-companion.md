@@ -72,9 +72,8 @@ To remove: delete the integration entry, then the
 - **Your work is kept** in this browser while you use other sidebar pages,
   reload, or close the tab: the design and the shared variables (states
   are Home Assistant's own, never simulated) (browser storage `odl-drawcustom-designer-mount-home-assistant-panel`,
-  separate from the standalone designer's). The picked display is not kept:
-  with exactly one display it is picked again by itself, with several pick
-  it again after a reload or after visiting another sidebar page. Another
+  separate from the standalone designer's), and so is the display you
+  picked: it is picked again as soon as Home Assistant lists it. Another
   browser or device starts empty.
   If the browser cannot keep it, the panel says so instead of losing it
   quietly: "This browser does not keep the designer's work" (no IndexedDB,
@@ -156,9 +155,6 @@ guess. Sending is unaffected, since it uses stock's public action.
   preview finds too, for every user.
 - The preview shows the design upright, so it cannot tell a display
   mounted at 90° from one at 270°; check the real display after a send.
-- With several displays, the picked display is not restored after a reload
-  or sidebar navigation: the designer's embed surface has no way for the
-  panel to re-select one.
 - Work is kept per browser, not per Home Assistant user or device. Tabs of
   the same browser share it: with the panel open in two tabs, the last edit
   in either one is what a reload brings back.

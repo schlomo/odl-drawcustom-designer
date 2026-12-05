@@ -237,11 +237,11 @@ addition to the public `MountOptions`, docs/embedding.md): the design and the
 shared variables live in their own IndexedDB database,
 `odl-drawcustom-designer-mount-home-assistant-panel`, never the standalone
 designer's. Simulator values are not kept while a host pushes states (they
-are the host's). The picked display is not kept: a single display is
-auto-adopted again (ADR-018), several need a pick. Restoring it would need
-new embed surface (an initial selected target id, or a `selectTarget()`
-handle method that counts as a host choice, not a user pick, so ADR-018's
-auto-adoption rules stay intact) — deliberately not added in this PR. Pending writes flush on
+are the host's). The user's display choice is kept with the work and
+restored as the user's own once the panel's `setTargets()` push offers it
+again (ADR-018 amendment 2026-12-06) — no new embed surface: no initial
+selected-target option and no `selectTarget()` method, which would have been
+a second display channel. Pending writes flush on
 `destroy()`, and the panel destroys its mount on `pagehide` so a reload
 loses nothing; a back/forward-cache restore mounts again.
 
@@ -258,8 +258,10 @@ The keyed store (`src/embed/mountStore.ts`) fails visibly, never silently:
 
 `DesignerStatus.persisted` tells the host whether every edit has been
 committed to the store (nothing debounced, nothing in flight, no failed
-write); the panel warns on `beforeunload` for edits while it is false. The
-shell also writes a debounced edit at once when the page becomes hidden. The
+write, no property field holding a draft); the panel warns on `beforeunload`
+for edits while it is false. The shell also commits a focused property field
+and writes a debounced edit at once when the page becomes hidden, and the
+mount commits the focused field before it unmounts on `destroy()`. The
 storage layer's per-table write chains no longer stay rejected after one
 failed write, so a later write — on any database — still runs. The
 store's database connection is closed through the mount's one teardown list
@@ -351,7 +353,7 @@ pages jobs) is **unchanged** in this PR.
 - `src/ha-panel/` is not part of the npm package and adds nothing to the
   embed public surface.
 - Known limits: the upright preview cannot tell a 90° from a 270° mounting;
-  work is kept per browser, and the picked display is not; templates are
+  work is kept per browser; templates are
   pre-rendered through HA's `render_template` (live states, not mocks).
 
 ## Alternatives considered

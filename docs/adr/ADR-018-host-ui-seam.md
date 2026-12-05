@@ -30,6 +30,15 @@ from inside `onTargetSelected` is deferred until that notification returns and
 coalesced to the latest one, so the reaction pattern this ADR teaches cannot
 re-enter the push applier.
 
+Amended 2026-12-06 (HA companion, ADR-019): with `persistence`, the user's
+display choice (target id or virtual, and the lock) is kept with the work and
+**restored as the user's choice** — re-applied the first time `targets` offer
+the kept id, after which mirroring stays off. It never selects an absent
+target: until the id is offered the mount behaves as if nothing were kept, and
+the kept choice waits until it is offered or the user chooses again. Virtual
+needs no target and is restored at once. Still one channel: no option, no
+handle method, no host-side selection.
+
 **Executed at 2.0** ([issue #121](https://github.com/schlomo/odl-drawcustom-designer/issues/121)):
 every "at 2.0" clause below has shipped as one `feat!:` cut — the targets seam
 subsumed the `capabilities`/`setCapabilities`/`lock` channel (a one-element

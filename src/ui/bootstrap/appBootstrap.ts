@@ -11,7 +11,7 @@ import {
   type PersistedEditHistory,
   type SessionSnapshot,
 } from '../../storage'
-import type { StoredVariables } from '../../storage'
+import type { SessionDisplayChoice, StoredVariables } from '../../storage'
 import { SHOWCASE_CANVAS, SHOWCASE_ELEMENTS, cloneShowcaseSimulator } from '../data/showcase'
 import type { DisplayConfig } from '../preferences/displayConfig'
 import { readMockStates, type MockData } from '../preferences/mockStates'
@@ -47,6 +47,12 @@ export interface AppBootstrap {
    * not an import, and never sets it.
    */
   normalization?: ImportNormalization
+  /**
+   * The display choice a host-opted store kept (`MountOptions.persistence`,
+   * ADR-018): re-applied once the host's `targets` offer it, never before.
+   * When present, `canvas` is the kept canvas, not the adopted display's.
+   */
+  displayChoice?: SessionDisplayChoice
 }
 
 /** Saved sessions with no elements fall back to the built-in sample dashboard. */

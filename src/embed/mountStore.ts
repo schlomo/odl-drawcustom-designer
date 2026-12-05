@@ -153,8 +153,12 @@ function overlay(
     elements: session.elements,
     service: session.service,
     editHistory: session.editHistory,
-    // A single adopted target still decides the display config.
-    canvas: base.hostDisplay ? base.canvas : { ...base.canvas, ...session.canvas },
+    // A single adopted target still decides the display config — unless the
+    // user made a display choice of their own, which `useProjectState`
+    // re-applies against the targets on offer (`resolveInitialDisplay`).
+    canvas:
+      base.hostDisplay && !session.displayChoice ? base.canvas : { ...base.canvas, ...session.canvas },
+    ...(session.displayChoice ? { displayChoice: session.displayChoice } : {}),
     importSource: 'session',
   }
 }

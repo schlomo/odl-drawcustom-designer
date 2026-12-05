@@ -54,6 +54,17 @@ export interface PersistedEditHistory {
   redoStack: SessionEditSnapshot[]
 }
 
+/**
+ * The display the user chose in an embedded designer (ADR-018): a host target
+ * id, or `null` for the virtual display, and whether the display config is
+ * locked onto it. Kept only by a host-opted store (`MountOptions.persistence`),
+ * and only once the user has made a choice.
+ */
+export interface SessionDisplayChoice {
+  targetId: string | null
+  locked: boolean
+}
+
 /** Single last-edited design row in IndexedDB (ADR-003). */
 export interface SessionSnapshot {
   id: typeof SESSION_ROW_ID
@@ -62,6 +73,7 @@ export interface SessionSnapshot {
   service?: ServiceOptions
   elements: DrawElement[]
   editHistory?: PersistedEditHistory
+  displayChoice?: SessionDisplayChoice
   updatedAt: number
 }
 
