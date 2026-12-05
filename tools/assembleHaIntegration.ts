@@ -1,7 +1,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
-import { buildThirdPartyMarkdown } from './createRelease.ts'
+import { buildThirdPartyMarkdown } from './thirdPartyNotices.ts'
 import { DEV_APP_VERSION, resolveAppVersion } from './version.ts'
 
 /**

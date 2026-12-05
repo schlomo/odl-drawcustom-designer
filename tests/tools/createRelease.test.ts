@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   ghReleaseCreateArgs,
@@ -5,8 +7,11 @@ import {
   ghReleaseViewAssetsArgs,
   planReleaseReconcile,
   RELEASE_ASSET_NAMES,
+  RELEASE_CHECKSUM_ASSET_NAMES,
+  requireDryRunEnv,
   requireReleaseEnv,
 } from '../../tools/createRelease'
+import { NPM_SOURCE_ASSET_NAMES } from '../../tools/publishNpm'
 
 // Step two of the release pipeline: build the library at the version the
 // `version` job already computed and — when this run owns that version —
@@ -57,6 +62,21 @@ describe('requireReleaseEnv', () => {
   })
 })
 
+// The local dry run (`node tools/createRelease.ts --dry-run`) builds every
+// release asset exactly as the real run does and stops before `gh`: it needs
+// a version and nothing else — no commit, no token.
+describe('requireDryRunEnv', () => {
+  it('needs only APP_VERSION', () => {
+    expect(requireDryRunEnv({ APP_VERSION: '3.4.0' })).toEqual({ version: '3.4.0' })
+  })
+
+  it('refuses a missing or non-release version, like the real run', () => {
+    for (const value of [undefined, '', '0.0.0-dev', 'v3.4.0']) {
+      expect(() => requireDryRunEnv({ APP_VERSION: value })).toThrow(/APP_VERSION/)
+    }
+  })
+})
+
 describe('ghReleaseCreateArgs', () => {
   it('pins the tag to the exact commit that was gated, and attaches every asset', () => {
     const args = ghReleaseCreateArgs('v3.4.0', 'abc123', ['dist-lib/lib.js', 'LICENSE'])
@@ -94,7 +114,30 @@ describe('RELEASE_ASSET_NAMES', () => {
         'odl-drawcustom-designer.d.ts.sha256',
         'odl-drawcustom-designer.js',
         'odl-drawcustom-designer.js.sha256',
+        'odl_designer.zip',
+        'odl_designer.zip.sha256',
       ].sort(),
+    )
+  })
+
+  // hacs.json's `filename`: Home Assistant's Marketplace downloads exactly
+  // this asset from the release it installs.
+  it('carries the Home Assistant integration zip that hacs.json names', () => {
+    const hacs = JSON.parse(readFileSync(join(import.meta.dirname, '../../hacs.json'), 'utf8')) as { filename: string; zip_release: boolean }
+    expect(hacs.zip_release).toBe(true)
+    expect(RELEASE_ASSET_NAMES).toContain(hacs.filename)
+    expect(RELEASE_ASSET_NAMES).toContain(`${hacs.filename}.sha256`)
+  })
+
+  it('never hands the integration zip to the npm publish', () => {
+    expect(NPM_SOURCE_ASSET_NAMES.filter((name) => name.includes('odl_designer'))).toEqual([])
+  })
+})
+
+describe('RELEASE_CHECKSUM_ASSET_NAMES', () => {
+  it('lists every checksum asset — reconciliation compares each of them with the fresh build', () => {
+    expect([...RELEASE_CHECKSUM_ASSET_NAMES].sort()).toEqual(
+      ['odl-drawcustom-designer.d.ts.sha256', 'odl-drawcustom-designer.js.sha256', 'odl_designer.zip.sha256'].sort(),
     )
   })
 })
@@ -103,6 +146,7 @@ describe('planReleaseReconcile', () => {
   const fresh = {
     'odl-drawcustom-designer.js.sha256': 'aaa  odl-drawcustom-designer.js\n',
     'odl-drawcustom-designer.d.ts.sha256': 'bbb  odl-drawcustom-designer.d.ts\n',
+    'odl_designer.zip.sha256': 'ccc  odl_designer.zip\n',
   }
   const completeAssets = (): string[] => [...RELEASE_ASSET_NAMES]
 
@@ -128,8 +172,41 @@ describe('planReleaseReconcile', () => {
     })
     expect(decision).toMatchObject({ action: 'upload' })
     expect(decision.action === 'upload' && [...decision.assetNames].sort()).toEqual(
-      ['NOTICE', 'THIRD_PARTY.md', 'odl-drawcustom-designer.d.ts', 'odl-drawcustom-designer.d.ts.sha256'].sort(),
+      [
+        'NOTICE',
+        'THIRD_PARTY.md',
+        'odl-drawcustom-designer.d.ts',
+        'odl-drawcustom-designer.d.ts.sha256',
+        'odl_designer.zip',
+        'odl_designer.zip.sha256',
+      ].sort(),
     )
+  })
+
+  // A release cut before the integration zip existed, or one whose upload
+  // died after the library assets: re-running the job adds the zip.
+  it('uploads the integration zip when it is the only thing missing', () => {
+    const decision = planReleaseReconcile({
+      tag: 'v3.4.2',
+      release: { exists: true, assetNames: completeAssets().filter((name) => !name.startsWith('odl_designer.zip')) },
+      freshChecksums: fresh,
+      recordedChecksums: {
+        'odl-drawcustom-designer.js.sha256': fresh['odl-drawcustom-designer.js.sha256'],
+        'odl-drawcustom-designer.d.ts.sha256': fresh['odl-drawcustom-designer.d.ts.sha256'],
+      },
+    })
+    expect(decision.action === 'upload' && [...decision.assetNames].sort()).toEqual(['odl_designer.zip', 'odl_designer.zip.sha256'])
+  })
+
+  it('fails loudly when the integration zip on the release differs from the fresh build', () => {
+    expect(() =>
+      planReleaseReconcile({
+        tag: 'v3.4.2',
+        release: { exists: true, assetNames: completeAssets() },
+        freshChecksums: fresh,
+        recordedChecksums: { ...fresh, 'odl_designer.zip.sha256': 'DIFFERENT  odl_designer.zip\n' },
+      }),
+    ).toThrow(/odl_designer\.zip\.sha256/)
   })
 
   it('uploads everything when the tag exists but the release carries no assets at all', () => {
@@ -169,6 +246,7 @@ describe('planReleaseReconcile', () => {
       recordedChecksums: {
         'odl-drawcustom-designer.js.sha256': '  aaa  odl-drawcustom-designer.js  ',
         'odl-drawcustom-designer.d.ts.sha256': 'bbb  odl-drawcustom-designer.d.ts',
+        'odl_designer.zip.sha256': 'ccc  odl_designer.zip',
       },
     })
     expect(decision).toMatchObject({ action: 'complete' })
