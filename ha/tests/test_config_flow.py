@@ -205,3 +205,22 @@ async def test_setup_with_the_designer_fork_raises_the_fork_repair(
     issue = ir.async_get(hass).async_get_issue(DOMAIN, "stock_missing")
     assert issue is not None
     assert issue.translation_key == "stock_fork"
+
+
+async def test_a_failed_requirements_install_is_retried_not_fatal(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A transient pip failure (offline at boot) leaves the entry retrying."""
+    from homeassistant.requirements import RequirementsNotFound
+
+    from custom_components.odl_designer import stock
+
+    async def offline(*_args: object) -> None:
+        raise RequirementsNotFound("opendisplay", ["py-opendisplay>=8.8.0"])
+
+    monkeypatch.setattr(stock, "async_get_integration_with_requirements", offline)
+    entry = MockConfigEntry(domain=DOMAIN)
+    entry.add_to_hass(hass)
+    assert not await hass.config_entries.async_setup(entry.entry_id)
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    assert "py-opendisplay" in (entry.reason or "")
