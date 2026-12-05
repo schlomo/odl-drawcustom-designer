@@ -16,7 +16,7 @@ export class DesignerDatabase extends Dexie {
   variables!: Table<StoredVariable, string>
   session!: Table<SessionSnapshot, string>
 
-  constructor(name = INDEXEDDB_NAME) {
+  constructor(name: string = INDEXEDDB_NAME) {
     super(name)
     this.version(1).stores({
       assets: 'key',

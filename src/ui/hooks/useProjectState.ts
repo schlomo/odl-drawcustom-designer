@@ -739,47 +739,56 @@ export function useProjectState(
     persistenceRef.current = host.persistence
   }, [host.persistence])
 
-  useEffect(() => {
-    if (!persistLocally) {
-      return
-    }
+  // A debounced write that has not fired yet is the newest work. An embedding
+  // host may destroy the mount at any moment (navigation): flush, never drop.
+  const pendingWritesRef = useRef(new Map<'mocks' | 'variables' | 'session', () => void>())
+  const scheduleWrite = useCallback((channel: 'mocks' | 'variables' | 'session', write: () => void) => {
+    const pending = pendingWritesRef.current
+    pending.set(channel, write)
     const timer = window.setTimeout(() => {
-      persistenceRef.current?.writeMocks({ states: mockStates, attributes: mockAttributes })
+      pending.delete(channel)
+      write()
     }, 250)
+    return () => window.clearTimeout(timer)
+  }, [])
+  useEffect(() => {
+    const pending = pendingWritesRef.current
     return () => {
-      window.clearTimeout(timer)
+      for (const write of pending.values()) write()
+      pending.clear()
     }
-  }, [persistLocally, mockStates, mockAttributes])
+  }, [])
 
   useEffect(() => {
     if (!persistLocally) {
       return
     }
-    const timer = window.setTimeout(() => {
-      persistenceRef.current?.writeVariables(variables)
-    }, 250)
-    return () => {
-      window.clearTimeout(timer)
-    }
-  }, [persistLocally, variables])
+    return scheduleWrite('mocks', () =>
+      persistenceRef.current?.writeMocks({ states: mockStates, attributes: mockAttributes }),
+    )
+  }, [persistLocally, scheduleWrite, mockStates, mockAttributes])
 
   useEffect(() => {
     if (!persistLocally) {
       return
     }
-    const timer = window.setTimeout(() => {
+    return scheduleWrite('variables', () => persistenceRef.current?.writeVariables(variables))
+  }, [persistLocally, scheduleWrite, variables])
+
+  useEffect(() => {
+    if (!persistLocally) {
+      return
+    }
+    return scheduleWrite('session', () =>
       persistenceRef.current?.writeSession({
         name: sessionName,
         canvas,
         service,
         elements,
         editHistory: snapshotEditHistory(historyRef.current!),
-      })
-    }, 250)
-    return () => {
-      window.clearTimeout(timer)
-    }
-  }, [persistLocally, canvas, elements, historyUi, service, sessionName])
+      }),
+    )
+  }, [persistLocally, scheduleWrite, canvas, elements, historyUi, service, sessionName])
 
   /**
    * Apply one `setTargets()` push (issue #106, #121): everything a pushed

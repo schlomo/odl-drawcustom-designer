@@ -30,6 +30,7 @@ export type {
   HostPreviewContext,
   HostPreviewRenderer,
   HostRenderOptions,
+  HostColorMode,
   HostVariableValue,
   HostState,
   HostStates,

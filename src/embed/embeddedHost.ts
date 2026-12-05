@@ -1,7 +1,16 @@
-import { normalizeImportedPayload } from '../core'
+import { INDEXEDDB_NAME, normalizeImportedPayload } from '../core'
+import {
+  DesignerDatabase,
+  readMocksFromDb,
+  readSessionFromDb,
+  readVariablesFromDb,
+  writeMocksToDb,
+  writeSessionToDb,
+  writeVariablesToDb,
+} from '../storage'
 import type { AppBootstrap } from '../ui/bootstrap/appBootstrap'
 import { DEFAULT_DISPLAY_CONFIG } from '../ui/preferences/displayConfig'
-import type { DesignerDemo, DesignerHost } from './host'
+import type { DesignerDemo, DesignerHost, DesignerPersistence } from './host'
 import { assertActionsAreHandled, normalizeHostActions } from './hostActions'
 import { autoAdoptedHostTarget, normalizeHostTargets } from './hostTargets'
 import {
@@ -77,11 +86,80 @@ function buildEmbedBootstrap(
   }
 }
 
+const PERSISTENCE_KEY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
+
+/**
+ * The browser store behind `MountOptions.persistence`: its own IndexedDB
+ * database per key, named so it can never be the standalone designer's
+ * (`INDEXEDDB_NAME`) nor another key's.
+ */
+export function persistenceDatabaseName(key: string): string {
+  return `${INDEXEDDB_NAME}-mount-${key}`
+}
+
+function openPersistence(persistence: MountOptions['persistence']): DesignerDatabase | null {
+  if (persistence === undefined) return null
+  const key: unknown = typeof persistence === 'object' && persistence !== null ? persistence.key : undefined
+  if (typeof key !== 'string' || !PERSISTENCE_KEY.test(key)) {
+    throw new TypeError(`Invalid persistence: key must match ${PERSISTENCE_KEY}`)
+  }
+  return new DesignerDatabase(persistenceDatabaseName(key))
+}
+
+function persistenceWriters(database: DesignerDatabase, hostOwnsStates: boolean): DesignerPersistence {
+  return {
+    writeSession: (payload) => void writeSessionToDb(payload, database),
+    // Pushed states are the host's: only Simulator values are the user's work.
+    writeMocks: (mock) => {
+      if (!hostOwnsStates) void writeMocksToDb(mock, database)
+    },
+    writeVariables: (variables) => void writeVariablesToDb(variables, database),
+  }
+}
+
+/**
+ * The embed bootstrap with whatever the store keeps laid over it. A kept
+ * design replaces the `payload` document; a single adopted target still
+ * decides the display config, exactly as without a store.
+ */
+async function restorePersisted(
+  base: AppBootstrap,
+  database: DesignerDatabase,
+  hostOwnsStates: boolean,
+): Promise<AppBootstrap> {
+  try {
+    const [session, variables, mocks] = await Promise.all([
+      readSessionFromDb(database),
+      readVariablesFromDb(database),
+      hostOwnsStates ? Promise.resolve(null) : readMocksFromDb(database),
+    ])
+    const restored: AppBootstrap = { ...base, variables: variables ?? base.variables }
+    if (mocks) {
+      restored.mockStates = mocks.states
+      restored.mockAttributes = mocks.attributes
+    }
+    if (!session) return restored
+    delete restored.normalization
+    return {
+      ...restored,
+      sessionName: session.name,
+      elements: session.elements,
+      service: session.service,
+      editHistory: session.editHistory,
+      canvas: base.hostDisplay ? base.canvas : { ...base.canvas, ...session.canvas },
+      importSource: 'session',
+    }
+  } catch (error) {
+    console.error('Failed to read the persisted design; starting from the payload', error)
+    return base
+  }
+}
+
 /**
  * Embedded host adapter (issue #72, ADR-017): what the public
  * `mount(container, options)` API builds. Shadow-isolated DOM, host-supplied
- * theme scoped to the mount wrapper, no local persistence — the host owns the
- * payload and reads it through `getPayload()` or an action callback (ADR-010,
+ * theme scoped to the mount wrapper, no local persistence unless the host opts
+ * in with `persistence` — the host owns the payload and reads it through `getPayload()` or an action callback (ADR-010,
  * ADR-018).
  */
 export function createEmbeddedHost(options: MountOptions): DesignerHost {
@@ -108,12 +186,16 @@ export function createEmbeddedHost(options: MountOptions): DesignerHost {
   if (options.renderPreview != null && typeof options.renderPreview !== 'function') {
     throw new TypeError('Invalid host preview renderer: renderPreview must be a function')
   }
+  const database = openPersistence(options.persistence)
+  const hostOwnsStates = options.states !== undefined
   return {
     styleScope: 'shadow',
     theme: { owner: 'host', value: options.theme ?? 'light' },
     fill: 'container',
     shareLink: false,
-    persistence: null,
+    // `null` unless the host opted in with `persistence`: then the host
+    // still owns meaning, the designer only keeps this mount's work.
+    persistence: database ? persistenceWriters(database, hostOwnsStates) : null,
     // Presence is the host-fed-states policy (issue #107): pushing `states` at
     // mount turns the Simulator off and paints the referenced-states panel on
     // the first frame instead — an initial push, exactly like `actions` and
@@ -144,6 +226,10 @@ export function createEmbeddedHost(options: MountOptions): DesignerHost {
     // like `onAction`/`renderPreview` — there is no update channel for it.
     onStatusChange: options.onStatusChange,
     // Synchronous: invalid `payload` YAML must throw out of `mount()` itself.
-    loadBootstrap: () => buildEmbedBootstrap(options, targets),
+    // With a store, the validated bootstrap is then overlaid asynchronously.
+    loadBootstrap: () => {
+      const base = buildEmbedBootstrap(options, targets)
+      return database ? restorePersisted(base, database, hostOwnsStates) : base
+    },
   }
 }

@@ -489,6 +489,7 @@ export function App({ bootstrap, host }: AppProps) {
     renderPreview: host.renderPreview,
     readPayload: readCurrentPayload,
     ditherMode: canvas.previewDitherMode,
+    colorMode: canvas.colorMode,
     display: previewDisplayGeometry,
     targetId: activeTargetId ?? undefined,
     variables: previewVariables,
@@ -642,7 +643,7 @@ export function App({ bootstrap, host }: AppProps) {
             height: canvasSnapshot.height,
             rotation: canvasSnapshot.rotation,
           }),
-          render: Object.freeze({ dither: canvasSnapshot.previewDitherMode }),
+          render: Object.freeze({ dither: canvasSnapshot.previewDitherMode, colorMode: canvasSnapshot.colorMode }),
           // Ref-live like the rest (`getVariablesSnapshot`/`getElementsSnapshot`),
           // through the same builder the preview memo uses; `reportVariables`
           // freezes its result.

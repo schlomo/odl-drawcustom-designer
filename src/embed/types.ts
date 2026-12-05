@@ -311,7 +311,18 @@ export interface HostRenderOptions {
    * its own dither setting.
    */
   readonly dither: 0 | 1 | 2
+  /**
+   * The colour mode the designer's display config currently holds — what the
+   * canvas paints against. For a pinned target it is that display's own mode;
+   * for a design pinned to none it is the user's pick, and the only place a
+   * host learns it. `'rgb'` is the designer's full-colour preview, no panel
+   * palette. Changing it re-requests the preview.
+   */
+  readonly colorMode: HostColorMode
 }
+
+/** The designer's display colour modes: black/white plus accents, 4- and 6-colour, full RGB. */
+export type HostColorMode = 'bw' | 'bwr' | 'bwy' | 'four' | 'six' | 'rgb'
 
 /**
  * The **logical drawing surface** the payload is authored against — the
@@ -681,6 +692,30 @@ export interface MountOptions {
    * (ADR-018: data is pushed, functions are not).
    */
   onStatusChange?: HostStatusChangeHandler
+  /**
+   * Let the designer keep this mount's work in the browser, so it survives
+   * the mount being destroyed (a host that unmounts on navigation) and a page
+   * reload. Absent (the default): nothing is written, the host owns the
+   * payload (ADR-010).
+   *
+   * - `key` names this mount's store; it must match
+   *   `/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/` (`mount()` throws otherwise).
+   *   Mounts with the same key on the same origin share one store; different
+   *   keys never do, and no key ever touches the standalone designer's store.
+   * - What is kept: the design (elements, display config, undo history,
+   *   service options) and the shared variables, plus the Simulator values
+   *   when the host pushes no `states` (pushed states stay the host's and are
+   *   never written).
+   * - What is not: uploaded fonts/images (see `hostOwnsAssets`), the picked
+   *   display target (a single pushed target is adopted again as always),
+   *   host-pushed data.
+   * - A kept design **wins over `payload`**: `payload` is the starting
+   *   document only while the store holds none. `setPayload()` replaces it as
+   *   usual, and that replacement is kept in turn.
+   * - The first frame waits for the store to be read (one IndexedDB read);
+   *   a store that cannot be read falls back to `payload` and logs why.
+   */
+  persistence?: { key: string }
 }
 
 export interface MountHandle {

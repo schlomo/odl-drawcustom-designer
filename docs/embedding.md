@@ -81,6 +81,7 @@ const handle = mount(document.getElementById('designer'), {
   onStatusChange(status) {
     // optional: a YAML validity flip or a payload revision change — see below
   },
+  persistence: { key: 'my-app' }, // optional: keep the work in this browser — see below
 })
 
 handle.setStates(states)     // replace the state map
@@ -524,6 +525,7 @@ const handle = mount(el, {
     // context.targetId — the display this design is pinned to (undefined: none)
     // context.display   — the canvas to render at: { width, height, rotation }
     // context.render.dither  — the designer's dither control: 0 flat, 2 ordered
+    // context.render.colorMode — the display config's colour mode ('bw', 'bwr', 'bwy', 'four', 'six', 'rgb')
     // context.variables — the shared variables to pre-render templates with
     const response = await fetch('/api/dry-run', {
       method: 'POST',
@@ -551,6 +553,7 @@ const handle = mount(el, {
 - **The context's `display` and `render` objects are frozen** ([issue #105](https://github.com/schlomo/odl-drawcustom-designer/issues/105) review) — on both channels, `renderPreview` and [`onAction`](#actions--onaction-issue-108) alike, because both declare those fields `readonly` and a published `readonly` has to be backed by the object actually handed out. Mutating a field on either now throws instead of silently doing nothing: a behavior change from before this fix for a host that happened to mutate what it was handed. (`onAction`'s context object is frozen as a whole as well, and is a fresh snapshot per call.)
 - **Copy PNG, Download PNG and zoom keep working — on the host render.** The image occupies the canvas paper, so Fit / 50 / 100 / 200% apply to it unchanged, and the two PNG exports carry the *host's* bytes. They never silently substitute the designer's own rasterization: with no render on screen yet they report "Display preview is still rendering". A download taken in preview mode is named `display-preview-<session>.png`, so it lands beside the designer's own `<session>.png` instead of overwriting it — diffing the two is what this seam is for.
 - **The dither control stays live and re-requests.** It travels in `context.render` and a flip asks for a new render, so the preview always agrees with the designer's own dither setting. `render` is the slice [issue #105](https://github.com/schlomo/odl-drawcustom-designer/issues/105) formalizes into the full option set; it grows there additively, so read the fields you know. `dither` uses the drawcustom `dither` option's own domain (`0` flat, `1`, `2` ordered halftone) — the designer's control produces `0` or `2` today.
+- **`render.colorMode` is the display config's colour mode** (`'bw' | 'bwr' | 'bwy' | 'four' | 'six' | 'rgb'`, type `HostColorMode`) — for a pinned target the target's own mode, for a design pinned to none the user's pick, which a host has no other way to learn. A change re-requests the render. `'rgb'` is the designer's full-colour preview, not a panel palette. `onAction`'s `render` carries it too.
 - **Re-requests are debounced, and answers are matched to their request.** Anything the designer sent can change while the preview shows — a `setPayload()` push, the display config, the selected display, the dither option, a shared-variable edit — and each change re-requests after a short quiet period (250ms), so a burst collapses into one round trip. (Not typing: the design cannot be edited in preview mode at all.) The chip says "Rendering on the display…". A response whose request has already been superseded is **discarded, never painted** — a slow render cannot overwrite a newer one, whichever order they arrive in.
   - **A geometry change (a resolution pick, a re-orientation) clears the image immediately**, before the re-request even fires (maintainer manual-validation finding, PR #143): the old image was rendered for the old shape, so leaving it up would letterbox it into the new canvas box for the ~250ms until the new render lands — a visible double resize (the canvas re-orients, the old image letterboxes, then the new render lands). The paper goes blank and the loading chip appears at once instead.
   - **Dither and payload/target changes keep the previous render on screen underneath** while they re-request — none of them can change the image's dimensions, so there is nothing to letterbox, and swapping in place once the new answer lands avoids flashing the canvas empty for no reason.
@@ -760,6 +763,20 @@ provided by the host application. Nothing is stored in this browser."
 `MountOptions` at all, so there is nothing for this option to reach; uploads
 there behave exactly as before this option existed.
 
+### `persistence`
+
+By default an embedded designer writes nothing: the host owns the payload and reads it with `getPayload()` or an action. A host that **unmounts the designer when the user navigates away** (a single-page app's router, a dashboard panel) would lose the user's work that way. `persistence: { key }` lets the designer keep this mount's work in the browser instead:
+
+```js
+mount(container, { payload: starter, persistence: { key: 'my-app-designer' } })
+```
+
+- **Where:** an IndexedDB database of its own per key and origin (`odl-drawcustom-designer-mount-<key>`). It is never the standalone designer's store, and two keys never share one. `key` must match `/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/`; `mount()` throws otherwise.
+- **What:** the design (elements, display config, undo history, service options) and the shared variables, written 250ms after a change and **flushed on `destroy()`**, so unmounting right after an edit keeps it. Simulator values are kept only when the host pushes no `states`; pushed states stay the host's and are never written.
+- **Not kept:** uploaded fonts and images (use [`hostOwnsAssets`](#hostownsassets-adr-002) plus `resolveAsset` if the host has its own store), which display target was picked (a single pushed target is adopted again as always), and anything the host pushed.
+- **`payload` is only the starting document:** a kept design wins over it. `setPayload()` still replaces the document, and the replacement is kept in turn.
+- The first frame waits for one IndexedDB read. A store that cannot be read falls back to `payload` and logs why.
+
 ### `theme`
 
 `'light' | 'dark'`, applied as a class on the designer's wrapper element inside the mount's shadow root — embedded mounts never touch `document.documentElement` or `localStorage` theme preferences. Because every instance carries its own wrapper and stylesheet, two mounts on one page can hold different themes simultaneously.
@@ -809,13 +826,13 @@ Everything that would otherwise be an `embedded` conditional in the React shell 
 | `theme` | `{ owner: 'designer' }` — persisted preference on `document.documentElement`, theme toggle shown | `{ owner: 'host', value }` — fixed, scoped to the mount wrapper |
 | `fill` | `viewport` | `container` |
 | `shareLink` | `true` | `false` |
-| `persistence` | IndexedDB writers | `null` — the host owns the payload |
+| `persistence` | IndexedDB writers | `null` — the host owns the payload; with the [`persistence`](#persistence) mount option, writers to that key's own IndexedDB store |
 | `actions` / `onAction` | absent — no action chrome | host-registered buttons |
 | `targets` / `onTargetSelected` | absent — no display picker | host-pushed displays in the picker |
 | `renderPreview` | absent — no Display preview toggle | host-rendered preview when supplied |
 | `resolveAsset` | absent — local resolution only | host-supplied last tier when supplied |
 | `assetUploadsEnabled` | always `true` | `false` only when `hostOwnsAssets` is set |
 | `assetUploadsHint` | never set | the `hostOwnsAssets` `{ hint }` string, or absent |
-| `loadBootstrap` | async: session + `#d=` hash | sync: `payload`/`states`/`targets` options |
+| `loadBootstrap` | async: session + `#d=` hash | sync: `payload`/`states`/`targets` options (async overlay of the kept design with `persistence`) |
 
 The interface is **internal on purpose** — it references internal types, so publishing it would freeze designer internals under semver ([`docs/releasing.md`](releasing.md)). The public embedded surface is `mount`, `MountOptions`, `MountHandle` and the host data contract above.

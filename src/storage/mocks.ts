@@ -1,5 +1,5 @@
 import type { HaMockContext } from '../core/templates/types'
-import { db, ensureDbReady } from './db'
+import { db, ensureDbReady, type DesignerDatabase } from './db'
 import type { StoredMock } from './types'
 
 /** Persisted mock model — entity state values plus per-entity attribute maps. */
@@ -19,9 +19,9 @@ function isAttributeMap(value: unknown): value is Record<string, unknown> {
 /** Serializes mock writes — overlapping delete+bulkAdd caused ConstraintError on bulkAdd. */
 let mockWriteChain: Promise<void> = Promise.resolve()
 
-export async function readMocksFromDb(): Promise<PersistedMockData | null> {
-  await ensureDbReady()
-  const rows = await db.mocks.toArray()
+export async function readMocksFromDb(database: DesignerDatabase = db): Promise<PersistedMockData | null> {
+  await ensureDbReady(database)
+  const rows = await database.mocks.toArray()
   if (rows.length === 0) {
     return null
   }
@@ -38,8 +38,11 @@ export async function readMocksFromDb(): Promise<PersistedMockData | null> {
   return { states, attributes }
 }
 
-export async function writeMocksToDb(data: PersistedMockData): Promise<void> {
-  await ensureDbReady()
+export async function writeMocksToDb(
+  data: PersistedMockData,
+  database: DesignerDatabase = db,
+): Promise<void> {
+  await ensureDbReady(database)
   const attributes = data.attributes ?? {}
   const rows: StoredMock[] = Object.entries(data.states)
     .filter((entry): entry is [string, string | number | boolean] =>
@@ -55,10 +58,10 @@ export async function writeMocksToDb(data: PersistedMockData): Promise<void> {
     })
 
   mockWriteChain = mockWriteChain.then(() =>
-    db.transaction('rw', db.mocks, async () => {
-      await db.mocks.clear()
+    database.transaction('rw', database.mocks, async () => {
+      await database.mocks.clear()
       if (rows.length > 0) {
-        await db.mocks.bulkPut(rows)
+        await database.mocks.bulkPut(rows)
       }
     }),
   )
