@@ -19,7 +19,9 @@ export function StatusBanner({ message, onDismiss }: StatusBannerProps) {
       className={`flex shrink-0 items-start gap-3 border-b px-4 py-2 text-xs ${statusSurfaceClassName(message.severity)}`}
       role="status"
     >
-      <div className="min-w-0 flex-1">
+      {/* overflow-wrap:anywhere: a message names assets by path or URL, often
+          one unbreakable run; it must wrap, never be clipped by the column. */}
+      <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
         <p className={`font-medium ${statusTextClassName(message.severity)}`}>{message.title}</p>
         <p className={`mt-1 ${statusTextClassName(message.severity)}`}>{message.summary}</p>
         {message.detail ? <p className={`mt-1 ${shell.muted}`}>{message.detail}</p> : null}

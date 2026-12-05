@@ -17,7 +17,7 @@ interface StatusHintProps {
 export function StatusHint({ message }: StatusHintProps) {
   return (
     <p
-      className={`mt-2 rounded-md border px-2 py-1.5 text-[10px] leading-snug ${statusSurfaceClassName(message.severity)}`}
+      className={`mt-2 min-w-0 rounded-md border px-2 py-1.5 text-[10px] leading-snug [overflow-wrap:anywhere] ${statusSurfaceClassName(message.severity)}`}
       role="status"
     >
       <span className={`font-medium ${statusTextClassName(message.severity)}`}>
