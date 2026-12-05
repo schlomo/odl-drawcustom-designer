@@ -48,6 +48,7 @@ from opendisplay.models.enums import PowerMode
 from PIL import Image as PILImage
 import voluptuous as vol
 
+from .access import NON_ADMIN_REFUSAL, may_fetch_url, may_read_file
 from .capabilities import base_rotation_of, color_scheme_of
 from .const import (
     FONT_SUBDIRS,
@@ -128,6 +129,8 @@ class RenderJob:
     # composed onto its base rotation); the Virtual display has no device and
     # is prepared on the logical surface.
     device_facing: bool
+    # Whose request this is: decides which sources it may read (access.py).
+    is_admin: bool
 
 
 def virtual_config(width: int, height: int, color_scheme: int) -> GlobalConfig:
@@ -200,15 +203,15 @@ def font_search_dirs(hass: HomeAssistant) -> list[str]:
     return [path for path in candidates if os.path.isdir(path)]
 
 
-def source_guard(hass: HomeAssistant) -> Callable[[str, str], bool]:
-    """Return the renderer's source policy: Home Assistant's own allowlists."""
+def source_guard(hass: HomeAssistant, *, is_admin: bool) -> Callable[[str, str], bool]:
+    """Return the renderer's source policy for one user (access.py)."""
 
     def allow_source(kind: str, source: str) -> bool:
         if kind == "url":
-            return hass.config.is_allowed_external_url(source)
+            return may_fetch_url(hass, source, is_admin=is_admin)
         # Resolves symlinks (disk access); odl-renderer calls file checks
         # from its drawing thread, never the event loop.
-        return hass.config.is_allowed_path(source)
+        return may_read_file(hass, source, is_admin=is_admin)
 
     return allow_source
 
@@ -307,9 +310,11 @@ async def async_render_png(hass: HomeAssistant, job: RenderJob) -> bytes:
             session=async_get_clientsession(hass),
             data_provider=_HistoryProvider(hass),
             font_dirs=await hass.async_add_executor_job(font_search_dirs, hass),
-            allow_source=source_guard(hass),
+            allow_source=source_guard(hass, is_admin=job.is_admin),
         )
     except SourceNotAllowedError as err:
+        if not job.is_admin:
+            raise RenderError(f"{err.source} {NON_ADMIN_REFUSAL}") from err
         where = (
             "allowlist_external_urls"
             if err.kind == "url"

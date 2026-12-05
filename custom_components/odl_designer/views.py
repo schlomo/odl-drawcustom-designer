@@ -7,6 +7,8 @@ switch them off itself.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+import functools
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +19,7 @@ from PIL import Image as PILImage
 import voluptuous as vol
 
 from . import stock
+from .access import may_read_file
 from .const import ASSET_URL, DOMAIN, RENDER_URL
 from .local_paths import expand_local_reference
 from .render import (
@@ -94,6 +97,7 @@ class RenderView(HomeAssistantView):
             dither=data["dither"],
             rotate=rotate,
             device_facing=device_facing,
+            is_admin=request["hass_user"].is_admin,
         )
         try:
             png = await async_render_png(hass, job)
@@ -103,12 +107,12 @@ class RenderView(HomeAssistantView):
 
 
 def _resolve_font(
-    search_dirs: list[str], name: str, is_allowed_path: Any
+    search_dirs: list[str], name: str, may_read: Callable[[str], bool]
 ) -> Path | None:
     """Resolve a font the way odl-renderer does: absolute path, else bare name in the font dirs."""
     if name.startswith("/"):
         path = Path(name)
-        return path if is_allowed_path(name) and path.is_file() else None
+        return path if may_read(name) and path.is_file() else None
     file_name = name if name.endswith((".ttf", ".otf")) else f"{name}.ttf"
     for directory in search_dirs:
         root = Path(directory).resolve()
@@ -118,17 +122,27 @@ def _resolve_font(
     return None
 
 
-def _read_font(hass: HomeAssistant, name: str) -> tuple[bytes, str] | None:
-    path = _resolve_font(font_search_dirs(hass), name, hass.config.is_allowed_path)
+def _read_font(
+    hass: HomeAssistant, name: str, is_admin: bool
+) -> tuple[bytes, str] | None:
+    path = _resolve_font(
+        font_search_dirs(hass),
+        name,
+        functools.partial(may_read_file, hass, is_admin=is_admin),
+    )
     if path is None or path.suffix not in FONT_CONTENT_TYPES:
         return None
     return path.read_bytes(), FONT_CONTENT_TYPES[path.suffix]
 
 
-def _read_image(hass: HomeAssistant, name: str) -> tuple[bytes, str] | None:
-    """Return an allowlisted image file PIL can identify, else None (blocking)."""
+def _read_image(
+    hass: HomeAssistant, name: str, is_admin: bool
+) -> tuple[bytes, str] | None:
+    """Return an image file this user may read and PIL can identify, else None (blocking)."""
     reference = expand_local_reference(name, hass.config.path("www"))
-    if not reference.startswith("/") or not hass.config.is_allowed_path(reference):
+    if not reference.startswith("/") or not may_read_file(
+        hass, reference, is_admin=is_admin
+    ):
         return None
     path = Path(reference)
     try:
@@ -149,9 +163,9 @@ class AssetView(HomeAssistantView):
     """Serve one font or image for the designer's `resolveAsset` seam.
 
     Stricter than the renderer on purpose -- it hands bytes to a browser:
-    images by absolute (or `/local/`) path inside HA's allowed directories
+    images by absolute (or `/local/`) path this user may read (access.py)
     and only if PIL identifies them; fonts by bare name in the stock font
-    directories or by allowed absolute path; never a remote URL.
+    directories or by a readable absolute path; never a remote URL.
     """
 
     url = ASSET_URL
@@ -176,7 +190,9 @@ class AssetView(HomeAssistantView):
         if not name or name.startswith(("http://", "https://")):
             return _not_found()
         reader = _read_image if kind == "image" else _read_font
-        resolved = await hass.async_add_executor_job(reader, hass, name)
+        resolved = await hass.async_add_executor_job(
+            reader, hass, name, request["hass_user"].is_admin
+        )
         if resolved is None:
             return _not_found()
         data, content_type = resolved

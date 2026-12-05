@@ -74,17 +74,72 @@ async def test_refusals_look_like_missing_files(
 
 
 @pytest.mark.usefixtures("assets")
-@pytest.mark.parametrize(
-    ("kind", "name"),
-    [("font", "../../secrets.yaml"), ("image", "/local/../secrets.yaml")],
-)
-async def test_traversal_is_refused(
-    hass: HomeAssistant, hass_client: ClientSessionGenerator, kind: str, name: str
+async def test_query_string_traversal_is_stopped_before_the_view(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator
 ) -> None:
-    """`..` never leaves the allowed directories (Home Assistant's own filter answers 400 first)."""
-    response = await _get(await hass_client(), kind, name)
-    assert response.status in (400, 404)
-    assert b"password" not in await response.read()
+    """`../` in a query never reaches the view: Home Assistant's own filter answers 400."""
+    response = await _get(await hass_client(), "font", "../../secrets.yaml")
+    assert response.status == 400
+
+
+async def test_font_name_cannot_climb_out_of_the_font_dirs(
+    hass: HomeAssistant, assets: Path
+) -> None:
+    """The view's own containment, for the day a name arrives without `../` filtering.
+
+    Called directly: over HTTP the security filter above answers first.
+    """
+    from custom_components.odl_designer.views import _read_font
+
+    (assets / "www" / "outside.ttf").write_bytes(b"outside-font")
+    for is_admin in (True, False):
+        assert (
+            await hass.async_add_executor_job(
+                _read_font, hass, "../outside.ttf", is_admin
+            )
+            is None
+        )
+
+
+async def test_symlink_escape_is_refused(
+    hass: HomeAssistant,
+    assets: Path,
+    tmp_path_factory: pytest.TempPathFactory,
+    hass_client: ClientSessionGenerator,
+) -> None:
+    """A link in www to a file outside every allowed directory is not served."""
+    outside = tmp_path_factory.mktemp("outside") / "pic.png"
+    Image.new("RGB", (4, 4), "red").save(outside)
+    (assets / "www" / "escape.png").symlink_to(outside)
+    response = await _get(await hass_client(), "image", "/local/escape.png")
+    assert response.status == 404
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["{www}/../secret.png", "/local/%2e%2e/secret.png", "/local/..%2Fsecret.png"],
+)
+async def test_traversal_in_the_render_body_is_refused(
+    hass: HomeAssistant,
+    assets: Path,
+    hass_client: ClientSessionGenerator,
+    url: str,
+) -> None:
+    """A JSON body is not query-filtered: containment must hold on its own."""
+    Image.new("RGB", (8, 8), "black").save(assets / "secret.png")
+    dlimg = {
+        "type": "dlimg",
+        "url": url.format(www=assets / "www"),
+        "x": 0,
+        "y": 0,
+        "xsize": 8,
+        "ysize": 8,
+    }
+    response = await (await hass_client()).post(
+        "/api/odl_designer/render",
+        json={"display": {"width": 20, "height": 20}, "payload": [dlimg]},
+    )
+    assert response.status == 400
 
 
 async def test_unknown_kind_and_auth(

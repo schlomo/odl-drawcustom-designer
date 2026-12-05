@@ -209,6 +209,9 @@ async def test_allowlisted_url_passes_the_source_guard(hass: HomeAssistant) -> N
     from custom_components.odl_designer.render import source_guard
 
     hass.config.allowlist_external_urls = {"https://images.example/ok/"}
-    allow = source_guard(hass)
+    allow = source_guard(hass, is_admin=True)
     assert allow("url", "https://images.example/ok/pic.png")
     assert not allow("url", "https://images.example/other/pic.png")
+    assert not source_guard(hass, is_admin=False)(
+        "url", "https://images.example/ok/pic.png"
+    )
