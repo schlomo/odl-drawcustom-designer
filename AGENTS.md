@@ -191,7 +191,7 @@ would otherwise surface only in CI or at release time — see
 `.github/workflows/pages.yml` — **pull requests only**:
 
 - The **`checks`** job is the merge gate: lint, `test:ci` (vitest), build, Playwright, JUnit check-run publishing.
-- **`ha-companion`** (build:ha, lint:ha, both pytest legs) and **`ha-validate`** (hassfest, HACS action with `ignore: hacsjson brands` until PR 2 — [`docs/marketplace.md`](docs/marketplace.md)) gate the companion integration (ADR-019). Whether they are *required* checks is branch-protection config, a maintainer setting.
+- **`ha-companion`** (build:ha, lint:ha, both pytest legs) and **`ha-validate`** (hassfest, HACS action with `ignore: hacsjson brands topics` until PR 2 and the maintainer actions — [`docs/marketplace.md`](docs/marketplace.md)) gate the companion integration (ADR-019). Whether they are *required* checks is branch-protection config, a maintainer setting.
 - The **`preview`** job is deliberately build+deploy only — do **not** re-add lint/test there (a red-tests PR still gets a preview; `checks` is what blocks merge).
 - Fork PRs run with a read-only token: check-run publishing (`dorny/test-reporter`) is skipped there; inline annotations and artifacts still work.
 

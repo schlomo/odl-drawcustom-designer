@@ -128,7 +128,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: ha/uv.lock
@@ -154,8 +154,9 @@ jobs:
         with:
           category: integration
           # Until PR 2: no hacs.json yet (deliberately: no release zip
-          # exists to install), no approved brand icon yet.
-          ignore: hacsjson brands
+          # exists to install). Until the maintainer acts: no approved
+          # brand icon, no repository topics (docs/marketplace.md).
+          ignore: hacsjson brands topics
 
   preview:
     if: github.event.pull_request.head.repo.full_name == github.repository

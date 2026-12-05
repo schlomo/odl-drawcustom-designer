@@ -176,7 +176,8 @@ Two jobs in `.github/workflows/pages.yml`, no logic in YAML:
 
 - `ha-companion`: `npm ci`, `build:ha`, `lint:ha`, `test:ha`, `test:ha:min`.
 - `ha-validate`: `home-assistant/actions/hassfest` and `hacs/action`
-  (`category: integration`, ignoring `hacsjson brands` until PR 2).
+  (`category: integration`, ignoring `hacsjson` until PR 2 and `brands topics`
+  until the maintainer supplies an icon and repository topics).
 
 The release pipeline (`auto-release.yml`, `tools/createRelease.ts`, npm and
 pages jobs) is **unchanged** in this PR.

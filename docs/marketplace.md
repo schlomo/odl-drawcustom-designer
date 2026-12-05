@@ -46,7 +46,7 @@ HACS [include](https://www.hacs.xyz/docs/publish/include/),
 | Requirement | Status |
 |-------------|--------|
 | Everything in (a) | PLANNED (PR 2) |
-| HACS action passes **with no `ignore`** | PLANNED (PR 2) for `hacsjson`; MAINTAINER ACTION for `brands` and `topics` (below) |
+| HACS action passes **with no `ignore`** | DONE (PR 1) for the other 7 checks; PLANNED (PR 2) for `hacsjson`; MAINTAINER ACTION for `brands` and `topics` (below) |
 | hassfest passes | DONE (PR 1) — CI job `ha-validate`; locally 0 invalid for source and assembled dirs |
 | At least one full GitHub release (tag alone is not enough) | PLANNED (PR 2) |
 | Repo description | DONE (already) |
@@ -73,11 +73,16 @@ HACS [include](https://www.hacs.xyz/docs/publish/include/),
    way). Side finding: hassfest on the stock 4.0.0 zip fails its
    requirements check (`py-opendisplay>=8.8.0` vs core's pinned `8.3.1`) —
    stock's own issue, irrelevant to us.
-2. **HACS action in CI.** `hacs/action@22.5.0`, `category: integration`,
-   `ignore: hacsjson brands`, in `pages.yml` job `ha-validate`. Result: see
-   the PR's CI run (recorded in the PR body). Without `hacsjson` in `ignore`
-   the action cannot pass — the check exists precisely to require the file —
-   so turning it back on is PR 2's job.
+2. **HACS action in CI.** `hacs/action@22.5.0`, `category: integration`, in
+   `pages.yml` job `ha-validate`. First run with `ignore: hacsjson brands`
+   (PR #204): **7 of 8 checks passed** — `license`, `information`, `issues`,
+   `archived`, `integration_manifest`, `integration_categories`,
+   `description` — and only `topics` failed ("The repository has no valid
+   topics"). So `topics` joined `ignore` until the maintainer sets repo
+   topics. Without `hacsjson` in `ignore` the action cannot pass — the check
+   exists to require the file — so turning it back on is PR 2's job. Note:
+   the `22.5.0` tag pins the action wrapper only; it pulls the
+   `ghcr.io/hacs/action:main` image, so the checks themselves float.
 3. **`v`-prefixed tags.** This repo tags `vX.Y.Z`. No Marketplace/HACS page
    says whether a `v` prefix is stripped before comparing with the manifest
    or with `homeassistant`. HACS compares with AwesomeVersion, which parses
@@ -142,7 +147,7 @@ Constraint: the release pipeline's contract in
    release assets it names, so the zip never reaches npm, and Pages never
    reads release assets; neither job changes.
 8. **CI.** Drop `hacsjson` from `ha-validate`'s `ignore` in the same PR;
-   drop `brands` when the icon lands. A tool test asserts the zip extracts to
+   drop `brands` and `topics` when the icon and topics land. A tool test asserts the zip extracts to
    exactly the assembled directory.
 
 **Risk — every push to `main` is an integration update.** Auto-release cuts
