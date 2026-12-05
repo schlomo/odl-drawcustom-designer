@@ -8,6 +8,7 @@ import {
   planReleaseReconcile,
   RELEASE_ASSET_NAMES,
   RELEASE_CHECKSUM_ASSET_NAMES,
+  repairedReleaseSummary,
   requireDryRunEnv,
   requireReleaseEnv,
 } from '../../tools/createRelease'
@@ -282,5 +283,24 @@ describe('ghReleaseUploadArgs', () => {
 describe('ghReleaseViewAssetsArgs', () => {
   it('asks only for the asset list, as JSON', () => {
     expect(ghReleaseViewAssetsArgs('v3.4.2')).toEqual(['release', 'view', 'v3.4.2', '--json', 'assets'])
+  })
+})
+
+describe('repairedReleaseSummary', () => {
+  // gh publishes a release only after every asset uploaded and deletes the
+  // draft on failure, so a release the reconcile path repairs was already
+  // published and lost assets afterwards (deleted by hand, older tooling).
+  // The run summary must say that, not blame an interrupted upload.
+  const summary = repairedReleaseSummary('v3.4.2', 'odl_designer.zip is missing.')
+
+  it('names the tag and the reason, and points at the recovery docs', () => {
+    expect(summary).toContain('v3.4.2')
+    expect(summary).toContain('odl_designer.zip is missing.')
+    expect(summary).toContain('docs/releasing.md#failure-and-recovery')
+  })
+
+  it('describes a published release that lost assets, not an interrupted upload', () => {
+    expect(summary).toMatch(/published/)
+    expect(summary).not.toMatch(/not atomic|did not finish uploading/)
   })
 })

@@ -232,6 +232,16 @@ export function planReleaseReconcile(input: PlanReleaseReconcileInput): Reconcil
  * shipped procedure). Returns each asset's path keyed by the name the
  * release carries it under, so creating and reconciling read one list.
  */
+export function repairedReleaseSummary(tag: string, reason: string): string {
+  return (
+    `## 🩹 Repaired an incomplete GitHub release\n\n${reason}\n\n` +
+    `${tag} was already published but lacked assets this run builds. \`gh release create\` publishes only ` +
+    `after every upload succeeded, so the assets went missing afterwards (deleted by hand, or a release ` +
+    `made by older tooling). The missing assets have now been uploaded — see ` +
+    `docs/releasing.md#failure-and-recovery.\n`
+  )
+}
+
 export function buildReleaseAssets(repoRoot: string, version: string): Record<ReleaseAssetName, string> {
   const env = { ...process.env, APP_VERSION: version }
   const distLibDir = join(repoRoot, 'dist-lib')
@@ -352,12 +362,7 @@ if (import.meta.main) {
       ghReleaseUploadArgs(tag, reconcile.assetNames.map((name) => assetPathsByName[name as ReleaseAssetName])),
       { stdio: 'inherit' },
     )
-    writeGithubStepSummary(
-      process.env,
-      `## 🩹 Repaired an incomplete GitHub release\n\n${reconcile.reason}\n\n` +
-        `A previous run created ${tag} but did not finish uploading its assets (\`gh release create\` is not ` +
-        `atomic). The missing assets have now been uploaded — see docs/releasing.md#failure-and-recovery.\n`,
-    )
+    writeGithubStepSummary(process.env, repairedReleaseSummary(tag, reconcile.reason))
     console.log(`Reconciled ${tag}.`)
     process.exit(0)
   }
