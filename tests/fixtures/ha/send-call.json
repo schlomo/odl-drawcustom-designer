@@ -1,0 +1,29 @@
+{
+  "_comment": "What the panel sends to opendisplay.drawcustom for `input`. tests/ha-panel/drawcustomRequest.test.ts proves sendCallData() produces `expected`; ha/tests/test_send_e2e.py proves the real pinned stock drawcustom accepts `expected` (dry run).",
+  "input": {
+    "elements": [
+      { "type": "text", "value": "Hello", "x": 10, "y": 10, "size": 20, "color": "black" },
+      { "type": "dlimg", "url": "/local/pic.png?v=2", "x": 0, "y": 40, "xsize": 20, "ysize": 20 },
+      { "type": "rectangle", "x_start": 50, "y_start": 50, "x_end": 90, "y_end": 70, "fill": "red" }
+    ],
+    "displaySpec": { "pixelWidth": 296, "pixelHeight": 128, "rotationDegrees": 90 },
+    "context": {
+      "targetId": "DEVICE_ID",
+      "display": { "width": 128, "height": 296, "rotation": 0 },
+      "render": { "dither": 2 }
+    },
+    "wwwDir": "/config/www"
+  },
+  "expected": {
+    "device_id": ["DEVICE_ID"],
+    "payload": [
+      { "type": "text", "value": "Hello", "x": 10, "y": 10, "size": 20, "color": "black" },
+      { "type": "dlimg", "url": "/config/www/pic.png", "x": 0, "y": 40, "xsize": 20, "ysize": 20 },
+      { "type": "rectangle", "x_start": 50, "y_start": 50, "x_end": 90, "y_end": 70, "fill": "red" }
+    ],
+    "background": "white",
+    "dither": "ordered",
+    "rotate": 270,
+    "refresh_type": "full"
+  }
+}

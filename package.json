@@ -18,6 +18,12 @@
     "test:e2e": "playwright test",
     "build:lib": "vite build --config vite.lib.config.ts",
     "build:site": "npm run build && npm run build:lib && node tools/assembleSite.ts",
+    "build:ha": "npm run build:lib && npm run assemble:ha",
+    "assemble:ha": "vite build --config vite.ha.config.ts && node tools/assembleHaIntegration.ts",
+    "ha:stock": "node tools/haStock.ts",
+    "test:ha": "npm run ha:stock && uv run --directory ha --locked --group dev pytest",
+    "test:ha:min": "npm run ha:stock && UV_PROJECT_ENVIRONMENT=.venv-min-ha uv run --directory ha --locked --no-default-groups --group min-ha pytest",
+    "lint:ha": "uv run --directory ha --locked --group dev ruff check --config pyproject.toml . ../custom_components/odl_designer && uv run --directory ha --locked --group dev ruff format --check --config pyproject.toml . ../custom_components/odl_designer",
     "verify:types": "node tools/verifyNpmTypes.ts",
     "screenshot": "node tools/screenshot.ts",
     "showcase:image": "node tools/showcaseImage.ts"

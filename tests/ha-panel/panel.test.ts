@@ -1,0 +1,136 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { MountOptions } from '../../src/embed/index.ts'
+
+// The designer itself is the library build's job; here only the panel's
+// wiring is under test, so `mount` records its options.
+const mounted: { options?: MountOptions; handle?: Record<string, ReturnType<typeof vi.fn>> } = {}
+vi.mock('../../src/embed/index.ts', () => ({
+  mount: (_el: HTMLElement, options: MountOptions) => {
+    mounted.options = options
+    mounted.handle = {
+      setActions: vi.fn(),
+      setStates: vi.fn(),
+      setTargets: vi.fn(),
+      setTheme: vi.fn(),
+      destroy: vi.fn(),
+      getStatus: vi.fn(() => ({ lastEditAt: null })),
+    }
+    return mounted.handle
+  },
+}))
+
+const { PANEL_TAG, RENDER_URL } = await import('../../src/ha-panel/panel')
+
+const SPEC = { pixelWidth: 296, pixelHeight: 128, rotationDegrees: 90, colorScheme: 1 }
+const DISPLAYS = { displays: [{ id: 'dev1', label: 'Kitchen', display: SPEC }], www_dir: '/config/www' }
+const CONTEXT = {
+  targetId: 'dev1',
+  display: { width: 128, height: 296, rotation: 0 as const },
+  render: { dither: 2 as const },
+  variables: { color: 'red' },
+}
+const PAYLOAD = '- type: dlimg\n  url: /local/pic.png\n  x: 0\n  y: 0\n- type: text\n  value: "{{ color }}"\n  x: 1\n  y: 1\n'
+
+function fakeHass(displays: () => Promise<unknown>) {
+  return {
+    states: { 'sun.sun': { state: 'above_horizon', attributes: { friendly_name: 'Sun' } } },
+    devices: {},
+    themes: { darkMode: true },
+    callWS: vi.fn(displays),
+    callService: vi.fn(async () => ({})),
+    fetchWithAuth: vi.fn(async () => new Response(new Blob(['png']), { status: 200 })),
+    connection: {
+      subscribeMessage: vi.fn(async (cb: (event: unknown) => void, message: Record<string, unknown>) => {
+        const variables = message.variables as Record<string, unknown>
+        cb({ result: String(message.template).includes('color') ? variables.color : message.template })
+        return () => {}
+      }),
+    },
+  }
+}
+
+async function connect(hass: ReturnType<typeof fakeHass>) {
+  const panel = document.createElement(PANEL_TAG) as HTMLElement & { hass: unknown }
+  panel.hass = hass
+  document.body.append(panel)
+  await vi.waitFor(() => expect(mounted.options).toBeDefined())
+  return panel
+}
+
+beforeEach(() => {
+  mounted.options = undefined
+})
+afterEach(() => {
+  document.body.innerHTML = ''
+})
+
+describe('odl-designer-panel', () => {
+  it('mounts with the companion’s displays, HA states, theme, demo and read-only assets', async () => {
+    const hass = fakeHass(async () => DISPLAYS)
+    await connect(hass)
+    expect(hass.callWS).toHaveBeenCalledWith({ type: 'odl_designer/displays' })
+    const options = mounted.options!
+    expect(options.targets).toEqual([{ id: 'dev1', label: 'Kitchen', display: SPEC }])
+    expect(options.states).toMatchObject({ 'sun.sun': { state: 'above_horizon', name: 'Sun' } })
+    expect(options.theme).toBe('dark')
+    expect(options.demo?.payload).toContain('type:')
+    expect(options.hostOwnsAssets).toMatchObject({ hint: expect.stringContaining('/local/') })
+  })
+
+  it('sends literals with /local/ expanded through opendisplay.drawcustom', async () => {
+    const hass = fakeHass(async () => DISPLAYS)
+    await connect(hass)
+    mounted.options!.onAction!('send', PAYLOAD, CONTEXT)
+    await vi.waitFor(() => expect(hass.callService).toHaveBeenCalled())
+    expect(hass.callService).toHaveBeenCalledWith(
+      'opendisplay',
+      'drawcustom',
+      {
+        device_id: ['dev1'],
+        payload: [
+          { type: 'dlimg', url: '/config/www/pic.png', x: 0, y: 0 },
+          { type: 'text', value: 'red', x: 1, y: 1 },
+        ],
+        background: 'white',
+        dither: 'ordered',
+        rotate: 270,
+        refresh_type: 'full',
+      },
+      { device_id: ['dev1'] },
+    )
+  })
+
+  it('previews through the companion endpoint, never through a stock action', async () => {
+    const hass = fakeHass(async () => DISPLAYS)
+    await connect(hass)
+    const blob = await mounted.options!.renderPreview!(PAYLOAD, CONTEXT)
+    expect(blob).toBeInstanceOf(Blob)
+    expect(hass.callService).not.toHaveBeenCalled()
+    const [url, init] = hass.fetchWithAuth.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe(RENDER_URL)
+    expect(JSON.parse(String(init.body))).toMatchObject({ device_id: 'dev1', rotate: 270, dither: 'ordered' })
+  })
+
+  it('shows why the displays are missing instead of an empty picker', async () => {
+    const hass = fakeHass(async () => {
+      throw { code: 'stock_layout', message: "OpenDisplay entry 'X' has no data['cached_state']" }
+    })
+    const panel = await connect(hass)
+    const banner = panel.shadowRoot!.querySelector<HTMLElement>('.error')!
+    expect(banner.hidden).toBe(false)
+    expect(banner.textContent).toContain("has no data['cached_state']")
+    expect(mounted.options!.targets).toEqual([])
+  })
+
+  it('disables Send until a display is picked and the YAML is valid', async () => {
+    const hass = fakeHass(async () => DISPLAYS)
+    await connect(hass)
+    const send = () => mounted.handle!.setActions.mock.lastCall?.[0].find((a: { id: string }) => a.id === 'send')
+    expect(mounted.options!.actions!.find((a) => a.id === 'send')?.disabledReason).toBe('No display selected')
+    mounted.options!.onTargetSelected!('dev1')
+    expect(send().disabledReason).toBeUndefined()
+    mounted.options!.onStatusChange!({ yamlValid: false, yamlErrorSummary: 'line 2', lastEditAt: 1 } as never)
+    expect(send().disabledReason).toContain('line 2')
+  })
+})

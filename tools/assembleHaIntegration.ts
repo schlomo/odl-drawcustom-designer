@@ -1,0 +1,116 @@
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { join } from 'node:path'
+import { buildThirdPartyMarkdown } from './createRelease.ts'
+import { DEV_APP_VERSION, resolveAppVersion } from './version.ts'
+
+/**
+ * Assemble the installable Home Assistant integration directory (ADR-019):
+ * the Python sources of `custom_components/odl_designer/`, the panel module
+ * (`dist-ha-panel/`, `vite.ha.config.ts`) and the UNMODIFIED designer library
+ * build (`dist-lib/`) side by side under `frontend/`, plus LICENSE, NOTICE
+ * and THIRD_PARTY.md. Nothing is vendored in git; this script is the only
+ * way the directory comes to exist — the Python tests run against its output
+ * and the release zip (docs/marketplace.md, PR 2) will be made from it.
+ *
+ * Deterministic: same inputs, same bytes. The cache token is a content hash
+ * of the two JS modules, stamped into the panel's library import and into
+ * `frontend/build.json` (read by the integration for the panel's `?v=`), so
+ * a browser never mixes a cached old library with a new panel. The manifest
+ * `version` is stamped to the release version (APP_VERSION) — the committed
+ * manifest keeps a loader-valid `0.0.0`.
+ */
+
+export const INTEGRATION_SOURCE = 'custom_components/odl_designer'
+export const OUTPUT_ROOT = 'dist-ha'
+export const LIBRARY_FILE = 'odl-drawcustom-designer.js'
+export const PANEL_FILE = 'odl-designer-panel.js'
+const LIBRARY_IMPORT = `"./${LIBRARY_FILE}"`
+const RELEASE_VERSION = /^\d+\.\d+\.\d+$/
+
+export interface AssembleHaOptions {
+  repoRoot: string
+  distLibDir: string
+  panelDir: string
+  outRoot: string
+  /** APP_VERSION as tools/version.ts resolves it. */
+  appVersion: string
+}
+
+/**
+ * The manifest version for an APP_VERSION: a release (`X.Y.Z`) stamps
+ * itself, a non-release build (`0.0.0-dev`) the loader-valid `0.0.0`;
+ * anything else is a broken pipeline input and fails.
+ */
+export function manifestVersion(appVersion: string): string {
+  if (appVersion === DEV_APP_VERSION) return '0.0.0'
+  if (RELEASE_VERSION.test(appVersion)) return appVersion
+  throw new Error(`APP_VERSION ${JSON.stringify(appVersion)} is not a release version (X.Y.Z)`)
+}
+
+export function cacheToken(library: Uint8Array, panel: Uint8Array): string {
+  return createHash('sha256').update(library).update('\0').update(panel).digest('hex').slice(0, 16)
+}
+
+/** Point the panel's library import at the token-versioned URL; exactly one import must exist. */
+export function versionLibraryImport(panelSource: string, token: string): string {
+  const count = panelSource.split(LIBRARY_IMPORT).length - 1
+  if (count !== 1) {
+    throw new Error(
+      `${PANEL_FILE} imports ${LIBRARY_IMPORT} ${count} times, expected exactly once — ` +
+        'was the designer library bundled into the panel (vite.ha.config.ts external)?',
+    )
+  }
+  return panelSource.replace(LIBRARY_IMPORT, `"./${LIBRARY_FILE}?v=${token}"`)
+}
+
+function requireFile(path: string, hint: string): void {
+  if (!existsSync(path)) throw new Error(`${path} not found — ${hint}`)
+}
+
+/** Returns the assembled integration directory. */
+export function assembleHaIntegration(options: AssembleHaOptions): string {
+  const { repoRoot, distLibDir, panelDir, outRoot } = options
+  const source = join(repoRoot, INTEGRATION_SOURCE)
+  const libraryPath = join(distLibDir, LIBRARY_FILE)
+  const panelPath = join(panelDir, PANEL_FILE)
+  requireFile(join(source, 'manifest.json'), 'run from the repository root')
+  requireFile(libraryPath, 'run `npm run build:lib` first')
+  requireFile(panelPath, 'run `vite build --config vite.ha.config.ts` first (`npm run build:ha` does both)')
+
+  const outDir = join(outRoot, INTEGRATION_SOURCE)
+  rmSync(outRoot, { recursive: true, force: true })
+  cpSync(source, outDir, {
+    recursive: true,
+    filter: (path) => !/(^|\/)(__pycache__|frontend)(\/|$)|\.pyc$/.test(path.slice(source.length)),
+  })
+
+  const library = readFileSync(libraryPath)
+  const panel = readFileSync(panelPath)
+  const token = cacheToken(library, panel)
+  const frontendDir = join(outDir, 'frontend')
+  mkdirSync(frontendDir, { recursive: true })
+  writeFileSync(join(frontendDir, LIBRARY_FILE), library)
+  writeFileSync(join(frontendDir, PANEL_FILE), versionLibraryImport(panel.toString('utf8'), token))
+  const version = manifestVersion(options.appVersion)
+  writeFileSync(join(frontendDir, 'build.json'), `${JSON.stringify({ token, version }, null, 2)}\n`)
+
+  const manifestPath = join(outDir, 'manifest.json')
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>
+  writeFileSync(manifestPath, `${JSON.stringify({ ...manifest, version }, null, 2)}\n`)
+
+  for (const file of ['LICENSE', 'NOTICE']) cpSync(join(repoRoot, file), join(outDir, file))
+  writeFileSync(join(outDir, 'THIRD_PARTY.md'), buildThirdPartyMarkdown(repoRoot))
+  return outDir
+}
+
+if (import.meta.main) {
+  const outDir = assembleHaIntegration({
+    repoRoot: '.',
+    distLibDir: 'dist-lib',
+    panelDir: 'dist-ha-panel',
+    outRoot: OUTPUT_ROOT,
+    appVersion: resolveAppVersion({ envVersion: process.env.APP_VERSION }),
+  })
+  console.log(`Assembled the Home Assistant integration at ${outDir}`)
+}

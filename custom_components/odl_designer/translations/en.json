@@ -1,0 +1,24 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "description": "Adds the ODL Designer panel to the sidebar. It designs images for the displays of the OpenDisplay integration and sends them with its `opendisplay.drawcustom` action."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Already configured. Only a single configuration possible.",
+      "stock_missing": "ODL Designer needs the OpenDisplay custom integration 4.0.0 or later (github.com/OpenDisplay/Home_Assistant_Integration), installed and loaded beside it. Problem: {problem}."
+    }
+  },
+  "exceptions": {
+    "stock_missing": {
+      "message": "ODL Designer needs the OpenDisplay custom integration 4.0.0 or later. Problem: {problem}."
+    }
+  },
+  "issues": {
+    "stock_missing": {
+      "title": "ODL Designer cannot find the OpenDisplay integration",
+      "description": "ODL Designer works beside the OpenDisplay custom integration 4.0.0 or later (github.com/OpenDisplay/Home_Assistant_Integration). Problem: {problem}. Install or update OpenDisplay, restart Home Assistant, then reload ODL Designer."
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "domain": "odl_designer",
+  "name": "ODL Designer",
+  "after_dependencies": ["opendisplay", "recorder"],
+  "codeowners": ["@schlomo"],
+  "config_flow": true,
+  "dependencies": ["frontend", "http", "panel_custom", "websocket_api"],
+  "documentation": "https://github.com/schlomo/odl-drawcustom-designer/blob/main/docs/ha-companion.md",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/schlomo/odl-drawcustom-designer/issues",
+  "single_config_entry": true,
+  "version": "0.0.0"
+}
