@@ -27,6 +27,7 @@ from homeassistant.components.marketplace.utils.validate import (
 )
 from homeassistant.const import __version__ as HA_VERSION
 from packaging.requirements import Requirement
+import pytest
 
 from .conftest import ASSEMBLED, ASSEMBLED_ROOT, REPO_ROOT
 
@@ -50,6 +51,8 @@ def _files(root: Path) -> dict[str, bytes]:
 
 def _install_like_the_marketplace(target: Path) -> None:
     """Install the zip as the Marketplace does: size check, path check, extractall."""
+    if not RELEASE_ZIP.is_file():
+        pytest.fail(f"{RELEASE_ZIP} missing: run `npm run build:ha`")
     with zipfile.ZipFile(RELEASE_ZIP) as archive:
         _check_archive_size(archive)
         for member in archive.namelist():

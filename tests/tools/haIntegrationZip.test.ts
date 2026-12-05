@@ -188,4 +188,7 @@ describe('buildIntegrationZip', () => {
   })
 })
 
+// Changes only when the writer's bytes change: a deliberate format change or
+// a `pako` upgrade that compresses differently. Then re-measure it (the
+// failure prints the new digest), commit it, and let CI's Linux run confirm.
 const GOLDEN_SHA256 = '34276cf9b4b5702bbd0132640d7148420812b95ce7116ad91746a3aca5c6143d'
