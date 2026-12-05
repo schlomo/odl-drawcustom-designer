@@ -9,6 +9,7 @@ import {
   type DrawElement,
 } from '../core'
 import { App } from '../ui/App'
+import { commitFocusedField } from '../ui/lib/fieldDrafts'
 import type { AppBootstrap } from '../ui/bootstrap/appBootstrap'
 import { createEmbeddedHost } from './embeddedHost'
 import { hostSuppliedTheme, type DesignerHost } from './host'
@@ -347,6 +348,9 @@ export function mountDesigner(container: HTMLElement, host: DesignerHost): Mount
 
   const root = duringMount(() => createRoot(target.element))
   teardown.push(() => root.unmount())
+  // Unwound newest-first, so this runs before the unmount: a focused
+  // property field's draft is committed while the shell can still keep it.
+  teardown.push(() => commitFocusedField(target.element))
   const renderApp = () => {
     if (!bootstrap) {
       return

@@ -271,6 +271,140 @@ describe('MountOptions.persistence: when an edit counts as kept', () => {
   })
 })
 
+describe('MountOptions.persistence: a property-field edit in progress', () => {
+  function valueField(): HTMLTextAreaElement | HTMLInputElement {
+    const row = container.shadowRoot!.querySelector<HTMLElement>('[data-testid="element-list-row"]')!
+    act(() => {
+      fireEvent.click(row)
+    })
+    const field = Array.from(container.shadowRoot!.querySelectorAll('label')).find(
+      (label) => label.textContent?.trim().startsWith('value'),
+    )?.querySelector('textarea, input') as HTMLTextAreaElement | HTMLInputElement | null
+    if (!field) throw new Error('value field not found')
+    return field
+  }
+
+  it('counts a keystroke still in the focused field as unsaved work', async () => {
+    const handle = mountDesigner({ payload: FIRST, persistence: { key: freshKey() } })
+    await rendered()
+    await waitFor(() => expect(handle.getStatus().persisted).toBe(true))
+    const field = valueField()
+    act(() => {
+      field.focus()
+      fireEvent.focus(field)
+    })
+    act(() => {
+      fireEvent.change(field, { target: { value: 'Typed' } })
+    })
+    // The field still has focus: a reload right now must be guarded.
+    const status = handle.getStatus()
+    expect(status.lastEditAt).not.toBeNull()
+    expect(status.persisted).toBe(false)
+  })
+
+  it('stores the focused field\'s edit at once when the page is hidden', async () => {
+    const key = freshKey()
+    const handle = mountDesigner({ payload: FIRST, persistence: { key } })
+    await rendered()
+    await waitFor(() => expect(handle.getStatus().persisted).toBe(true))
+    const field = valueField()
+    act(() => {
+      field.focus()
+      fireEvent.focus(field)
+    })
+    act(() => {
+      fireEvent.change(field, { target: { value: 'Typed' } })
+    })
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    try {
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+      // Far inside the 250ms write debounce: only the hidden-page flush can have stored it.
+      await new Promise((resolve) => setTimeout(resolve, 60))
+      const kept = await readSessionFromDb(new DesignerDatabase(persistenceDatabaseName(key)))
+      expect(JSON.stringify(kept?.elements)).toContain('Typed')
+    } finally {
+      visibility.mockRestore()
+    }
+  })
+
+  /** A template being typed into a number field lives only in the field until it is committed. */
+  function typeTemplateDraft(template: string): HTMLTextAreaElement {
+    const row = container.shadowRoot!.querySelector<HTMLElement>('[data-testid="element-list-row"]')!
+    act(() => {
+      fireEvent.click(row)
+    })
+    const x = container.shadowRoot!.querySelector<HTMLInputElement>('[data-testid="property-input-x"]')!
+    act(() => {
+      x.focus()
+      fireEvent.focus(x)
+      fireEvent.keyDown(x, { key: '{' })
+    })
+    const area = x.ownerDocument.defaultView!.HTMLTextAreaElement
+    const draft = Array.from(container.shadowRoot!.querySelectorAll('textarea')).find(
+      (candidate) => candidate instanceof area && candidate.placeholder.includes('| float'),
+    ) as HTMLTextAreaElement
+    act(() => {
+      draft.focus()
+      fireEvent.focus(draft)
+    })
+    act(() => {
+      fireEvent.change(draft, { target: { value: template } })
+    })
+    return draft
+  }
+
+  it('counts a template draft still in its field as unsaved work, and stores it when the page is hidden', async () => {
+    const key = freshKey()
+    const handle = mountDesigner({ payload: FIRST, persistence: { key } })
+    await rendered()
+    await waitFor(() => expect(handle.getStatus().persisted).toBe(true))
+    typeTemplateDraft('{{ 7 }}')
+    expect(handle.getStatus().persisted).toBe(false)
+    expect(handle.getStatus().lastEditAt).not.toBeNull()
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    try {
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+      await new Promise((resolve) => setTimeout(resolve, 60))
+      const kept = await readSessionFromDb(new DesignerDatabase(persistenceDatabaseName(key)))
+      expect(JSON.stringify(kept?.elements)).toContain('{{ 7 }}')
+    } finally {
+      visibility.mockRestore()
+    }
+  })
+
+  it('stores a template draft when the mount is destroyed', async () => {
+    const key = freshKey()
+    const handle = mountDesigner({ payload: FIRST, persistence: { key } })
+    await rendered()
+    typeTemplateDraft('{{ 8 }}')
+    destroy(handle)
+    const again = mountDesigner({ payload: FIRST, persistence: { key } })
+    await waitFor(() => expect(again.getPayload()).toContain('{{ 8 }}'))
+  })
+
+  it('stores the focused field\'s edit when the mount is destroyed', async () => {
+    const key = freshKey()
+    const handle = mountDesigner({ payload: FIRST, persistence: { key } })
+    await rendered()
+    await waitFor(() => expect(handle.getStatus().persisted).toBe(true))
+    const field = valueField()
+    act(() => {
+      field.focus()
+      fireEvent.focus(field)
+    })
+    act(() => {
+      fireEvent.change(field, { target: { value: 'Typed' } })
+    })
+    destroy(handle)
+    const again = mountDesigner({ payload: FIRST, persistence: { key } })
+    await waitFor(() => expect(again.getPayload()).toContain('Typed'))
+  })
+})
+
 describe('MountOptions.persistence when the browser store fails', () => {
   it('reports the initial payload while the kept work is still loading', () => {
     const handle = mountDesigner({ payload: FIRST, persistence: { key: freshKey() } })

@@ -453,6 +453,8 @@ export function useProjectState(
    * it never touches `elements` (issue #149 follow-up review M1/M2).
    */
   const coalesceBeforeRef = useRef<EditSnapshot | null>(null)
+  // `lastEditAt` when the gesture began: a cancelled gesture puts it back.
+  const coalesceLastEditAtRef = useRef<number | null>(null)
   const [historyUi, setHistoryUi] = useState(() => ({
     canUndo: editHistory.canUndo,
     canRedo: editHistory.canRedo,
@@ -477,6 +479,10 @@ export function useProjectState(
     // gesture as a whole counts as ONE payload revision — bumped once, at
     // `endEditCoalesce`, not once per move.
     if (historyRef.current!.isCoalescing()) {
+      // The revision waits for the gesture's end; the edit itself already
+      // happened (a keystroke in a focused property field), and an unload
+      // guard reading `lastEditAt` must see it now.
+      if (!applyingHostPayloadRef.current) lastEditAtRef.current = Date.now()
       return
     }
     // Every commit is a payload revision, whoever made it; only a commit
@@ -629,6 +635,7 @@ export function useProjectState(
     // `EditHistory`'s private copy so `cancelEditCoalesce` can restore
     // exactly this state.
     coalesceBeforeRef.current = snapshot
+    coalesceLastEditAtRef.current = lastEditAtRef.current
   }, [captureSnapshot])
 
   const endEditCoalesce = useCallback(() => {
@@ -682,6 +689,7 @@ export function useProjectState(
       // user edit, so it must not bump payloadRevision/lastEditAt or
       // notify editStatusVersion watchers.
       restoreSnapshot(before, { bump: false })
+      lastEditAtRef.current = coalesceLastEditAtRef.current
     }
   }, [restoreSnapshot])
 
@@ -771,6 +779,16 @@ export function useProjectState(
         inFlightWritesRef.current -= 1
       })
   }, [])
+  // Property fields holding uncommitted drafts (`FieldDraftContext`).
+  const fieldDraftsRef = useRef(new Set<object>())
+  const reportFieldDraft = useCallback((token: object, dirty: boolean) => {
+    if (dirty) {
+      fieldDraftsRef.current.add(token)
+      lastEditAtRef.current = Date.now()
+    } else {
+      fieldDraftsRef.current.delete(token)
+    }
+  }, [])
   const flushPendingWrites = useCallback(() => {
     const pending = pendingWritesRef.current
     for (const { write, timer } of pending.values()) {
@@ -793,14 +811,6 @@ export function useProjectState(
     [issueWrite],
   )
   useEffect(() => flushPendingWrites, [flushPendingWrites])
-  useEffect(() => {
-    if (!persistLocally) return
-    const flushWhenHidden = () => {
-      if (document.visibilityState === 'hidden') flushPendingWrites()
-    }
-    document.addEventListener('visibilitychange', flushWhenHidden)
-    return () => document.removeEventListener('visibilitychange', flushWhenHidden)
-  }, [flushPendingWrites, persistLocally])
 
   /**
    * `DesignerStatus.persisted`: the store is keeping the work and every edit
@@ -811,6 +821,7 @@ export function useProjectState(
     () =>
       persistenceRef.current != null &&
       (persistenceRef.current.isActive?.() ?? true) &&
+      fieldDraftsRef.current.size === 0 &&
       pendingWritesRef.current.size === 0 &&
       inFlightWritesRef.current === 0 &&
       failedWritesRef.current.size === 0,
@@ -2232,6 +2243,9 @@ export function useProjectState(
     /** Why this mount's work is not being kept in the browser, or `null`. */
     persistenceNotice,
     isWorkPersisted,
+    reportFieldDraft,
+    flushPendingWrites,
+    persistLocally,
     /**
      * What the imported payload had to have made explicit, or `null` — the
      * shell's one-time info notice (maintainer ruling: "we normalize y to 0
