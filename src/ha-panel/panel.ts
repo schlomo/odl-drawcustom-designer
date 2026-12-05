@@ -3,7 +3,8 @@
  * Designer companion integration (ADR-019). Home Assistant vocabulary lives
  * here and in `custom_components/odl_designer/`, never in `src/embed/`.
  *
- * Data in: displays from the companion's `odl_designer/displays` command,
+ * Data in: displays from the companion's `odl_designer/subscribe_displays`
+ * subscription (pushed again whenever a stock entry loads, unloads or changes),
  * states and theme from `hass`. Intent out: `renderPreview` posts to the
  * companion's own render endpoint (it never touches a stock entity or
  * device); the `send` action calls the public `opendisplay.drawcustom`.
@@ -26,14 +27,15 @@ import { HA_DEMO } from './demo.ts'
 import { actionYaml, renderRequestBody, SEND_DOMAIN, SEND_SERVICE, sendCallData } from './drawcustomRequest.ts'
 import {
   collectStates,
-  DISPLAYS_COMMAND,
   type DisplaysResult,
+  SUBSCRIBE_DISPLAYS,
   errorMessage,
   type HomeAssistant,
   targetsFrom,
   themeOf,
 } from './hostData.ts'
 import { containKeyEvents } from './keyContainment.ts'
+import { installUnsavedWorkWarning } from './unsavedWork.ts'
 import { haTemplateRenderer, prerenderElements } from './templatePrerender.ts'
 
 export const PANEL_TAG = 'odl-designer-panel'
@@ -56,7 +58,7 @@ const CSS = `
 .mount>*{width:100%!important;height:100%!important;max-width:none!important;box-sizing:border-box}
 .error{padding:12px 16px;color:var(--error-color,#db4437);border-bottom:1px solid var(--error-color,#db4437)}
 .error[hidden]{display:none}
-.topbar{display:flex;align-items:center;gap:8px;height:48px;padding:0 4px;flex:0 0 auto;border-bottom:1px solid var(--divider-color,#e7e5e4);background:var(--app-header-background-color,var(--primary-background-color,#fafaf9));color:var(--app-header-text-color,var(--primary-text-color,#1c1917));font-size:20px}
+.topbar{display:flex;align-items:center;gap:8px;box-sizing:border-box;height:calc(48px + var(--safe-area-inset-top,env(safe-area-inset-top,0px)));padding:var(--safe-area-inset-top,env(safe-area-inset-top,0px)) 4px 0;flex:0 0 auto;border-bottom:1px solid var(--divider-color,#e7e5e4);background:var(--app-header-background-color,var(--primary-background-color,#fafaf9));color:var(--app-header-text-color,var(--primary-text-color,#1c1917));font-size:20px}
 .topbar[hidden]{display:none}
 .menu{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border:0;border-radius:50%;background:transparent;color:inherit;cursor:pointer}
 .menu:focus-visible{outline:2px solid var(--primary-color,#03a9f4)}
@@ -80,13 +82,12 @@ export class OdlDesignerPanel extends HTMLElement {
   private handle: MountHandle | null = null
   private pushTimer: ReturnType<typeof setTimeout> | null = null
   private pushBurstStartedAt = 0
-  // The device registry object the shown displays were read for: set only
-  // once a read succeeds, so a failed read is retried on the next update.
-  private lastDevices: unknown = undefined
-  // The registry object a read is in flight for, and that read's number:
-  // only the newest read may land; disconnecting invalidates all of them.
-  private loadingDevices: unknown = undefined
-  private displaysRead = 0
+  // One number per connection: whatever a previous connection subscribed or
+  // awaited carries an older number and must not land.
+  private session = 0
+  private subscription: Promise<(() => unknown) | null> | null = null
+  // The newest displays event of this connection; `null` before the first.
+  private displays: DisplaysResult | null = null
   private displaySpecs = new Map<string, HostDisplaySpec>()
   private wwwDir: string | null = null
   private selectedTargetId: string | null = null
@@ -98,6 +99,8 @@ export class OdlDesignerPanel extends HTMLElement {
   set hass(value: HomeAssistant) {
     this._hass = value
     if (!this.isConnected) return
+    this.updateMenu()
+    this.subscribeDisplays()
     // Debounced with a max wait: a busy instance can update `hass` faster
     // than the debounce forever.
     const now = Date.now()
@@ -120,8 +123,13 @@ export class OdlDesignerPanel extends HTMLElement {
    */
   set narrow(value: boolean) {
     this._narrow = Boolean(value)
+    this.updateMenu()
+  }
+
+  /** Shown exactly when HA's `ha-menu-button` shows: narrow, or the sidebar set to always hidden. */
+  private updateMenu(): void {
     const topbar = this.shadowRoot?.querySelector<HTMLElement>('.topbar')
-    if (topbar) topbar.hidden = !this._narrow
+    if (topbar) topbar.hidden = !(this._narrow || this._hass?.dockedSidebar === 'always_hidden')
   }
 
   get narrow(): boolean {
@@ -139,9 +147,14 @@ export class OdlDesignerPanel extends HTMLElement {
         this.dispatchEvent(new Event(TOGGLE_MENU_EVENT, { bubbles: true, composed: true }))
       })
     }
-    this.narrow = this._narrow
-    this.disposers.push(containKeyEvents(this), this.flushOnPageHide())
-    void this.mountDesigner()
+    this.session++
+    this.updateMenu()
+    this.disposers.push(
+      containKeyEvents(this),
+      this.flushOnPageHide(),
+      installUnsavedWorkWarning(window, () => this.handle),
+    )
+    this.subscribeDisplays()
   }
 
   disconnectedCallback(): void {
@@ -150,9 +163,10 @@ export class OdlDesignerPanel extends HTMLElement {
     for (const dispose of this.disposers.splice(0)) dispose()
     this.handle?.destroy()
     this.handle = null
-    this.lastDevices = undefined
-    this.loadingDevices = undefined
-    this.displaysRead++
+    this.session++
+    void this.subscription?.then((unsubscribe) => unsubscribe?.())
+    this.subscription = null
+    this.displays = null
     this.selectedTargetId = null
     this.yamlValid = true
     this.yamlErrorSummary = undefined
@@ -170,7 +184,7 @@ export class OdlDesignerPanel extends HTMLElement {
       this.handle = null
     }
     const show = (event: PageTransitionEvent) => {
-      if (event.persisted && this.isConnected) void this.mountDesigner()
+      if (event.persisted && this.isConnected) this.mountDesigner()
     }
     window.addEventListener('pagehide', hide)
     window.addEventListener('pageshow', show)
@@ -191,29 +205,45 @@ export class OdlDesignerPanel extends HTMLElement {
     this.dispatchEvent(new CustomEvent('hass-notification', { detail: { message }, bubbles: true, composed: true }))
   }
 
-  /** The displays the companion reports; on failure the reason stays visible in the panel. */
-  private async loadDisplays(): Promise<DisplaysResult | null> {
-    const hass = this._hass
-    if (!hass) return null
-    const devices = hass.devices
-    const read = ++this.displaysRead
-    this.loadingDevices = devices
-    const current = () => read === this.displaysRead
-    try {
-      const result = await hass.callWS<DisplaysResult>({ type: DISPLAYS_COMMAND })
-      if (!current()) return null
-      this.lastDevices = devices
-      this.loadingDevices = undefined
-      this.showError(null)
-      this.wwwDir = result.www_dir
-      this.displaySpecs = new Map(result.displays.map((d) => [d.id, d.display]))
+  /**
+   * Subscribe once per connection. The first event (or a failed
+   * subscription) mounts the designer with the newest displays; every later
+   * event replaces the target list. Events of an earlier connection are
+   * dropped, so a stale answer can never mount or overwrite anything.
+   */
+  private subscribeDisplays(): void {
+    const connection = this._hass?.connection
+    if (this.subscription || !connection || !this.isConnected) return
+    const session = this.session
+    this.subscription = connection
+      .subscribeMessage((event) => {
+        if (session === this.session) this.applyDisplays(event as DisplaysResult)
+      }, { type: SUBSCRIBE_DISPLAYS })
+      .then(
+        (unsubscribe) => {
+          if (session === this.session) return unsubscribe
+          void unsubscribe()
+          return null
+        },
+        (err: unknown) => {
+          if (session !== this.session) return null
+          this.showError(`ODL Designer cannot read the OpenDisplay displays: ${errorMessage(err)}`)
+          this.mountDesigner()
+          return null
+        },
+      )
+  }
+
+  private applyDisplays(event: DisplaysResult): void {
+    this.displays = event
+    this.wwwDir = event.www_dir
+    this.displaySpecs = new Map(event.displays.map((d) => [d.id, d.display]))
+    this.showError(event.error ? `ODL Designer cannot read the OpenDisplay displays: ${event.error}` : null)
+    if (this.handle) {
+      this.handle.setTargets(targetsFrom(event))
       this.pushActions()
-      return result
-    } catch (err) {
-      if (!current()) return null
-      this.loadingDevices = undefined
-      this.showError(`ODL Designer cannot read the OpenDisplay displays: ${errorMessage(err)}`)
-      return null
+    } else {
+      this.mountDesigner()
     }
   }
 
@@ -249,11 +279,10 @@ export class OdlDesignerPanel extends HTMLElement {
     this.handle?.setActions(this.actions())
   }
 
-  private async mountDesigner(): Promise<void> {
+  private mountDesigner(): void {
     const mountEl = this.shadowRoot?.querySelector<HTMLElement>('.mount')
-    if (this.handle || !mountEl) return
-    const displays = await this.loadDisplays()
-    if (this.handle || !this.isConnected) return
+    if (this.handle || !mountEl || !this.isConnected) return
+    const displays = this.displays
     try {
       this.handle = mount(mountEl, {
         payload: '[]\n',
@@ -295,13 +324,6 @@ export class OdlDesignerPanel extends HTMLElement {
     if (!handle) return
     handle.setTheme(themeOf(this._hass))
     handle.setStates(collectStates(this._hass))
-    // The device registry object is replaced on every registry change:
-    // re-read the displays only then, not on every state change.
-    const devices = this._hass?.devices
-    if (devices !== this.lastDevices && devices !== this.loadingDevices) {
-      const displays = await this.loadDisplays()
-      if (displays && this.handle === handle) handle.setTargets(targetsFrom(displays))
-    }
   }
 
   private prerender(elements: unknown[], variables: Readonly<Record<string, unknown>>): Promise<unknown[]> {
