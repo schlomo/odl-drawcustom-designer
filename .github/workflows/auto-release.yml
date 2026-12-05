@@ -32,7 +32,8 @@
 # that is the manual recovery trigger.
 #
 # Thin CI (AGENTS.md): all decision logic (bump derivation/precedence, tag
-# ancestry, the first-release case, release-asset generation, npm staging,
+# ancestry, the first-release case, release-asset generation including the
+# Home Assistant integration zip, npm staging,
 # the NPM_PUBLISH gate, the already-published check) lives in tools/ and is
 # unit-tested under tests/tools/. This file only wires checkout/Node/npm,
 # passes one job's outputs to the next, and calls the scripts.
@@ -125,11 +126,15 @@ jobs:
         id: version
         run: node tools/releaseVersion.ts
 
-      # Builds the library at that version, generates THIRD_PARTY.md and the
-      # sha256 files, and creates the tag + GitHub release — unless the
-      # version is already released (a workflow_dispatch, or a re-run), in
-      # which case it builds the same artifacts and creates nothing.
-      - name: Build the library and create the GitHub release
+      # Builds the library at that version, the Home Assistant integration
+      # zip from that same library build (Node only, no Python), generates
+      # THIRD_PARTY.md and the sha256 files, and creates the tag + GitHub
+      # release — unless the version is already released (a
+      # workflow_dispatch, or a re-run), in which case it builds the same
+      # bytes and uploads only what the release is missing (reconcile).
+      # `node tools/createRelease.ts --dry-run` runs the same build on a
+      # laptop and publishes nothing.
+      - name: Build the release assets and create the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
           APP_VERSION: ${{ steps.version.outputs.version }}

@@ -9,6 +9,7 @@ import {
   manifestVersion,
   versionLibraryImport,
 } from '../../tools/assembleHaIntegration'
+import { buildIntegrationZip } from '../../tools/haIntegrationZip'
 
 // The assembled directory is what the Python tests import and what the
 // release zip (PR 2) will contain: source + panel + unmodified library,
@@ -64,6 +65,23 @@ describe('assembleHaIntegration', () => {
     const read = (dir: string) => ['manifest.json', 'frontend/build.json', 'frontend/odl-designer-panel.js'].map((f) => readFileSync(join(dir, f), 'utf8'))
     const first = read(assemble('1.2.3', input).outDir)
     expect(read(assemble('1.2.3', input).outDir)).toEqual(first)
+  })
+
+  // A Finder visit drops .DS_Store files into the source tree on macOS; they
+  // must not reach the assembled directory, whose zip refuses dotfiles.
+  it('leaves macOS Finder metadata behind, so the release zip still builds', () => {
+    const source = join(REPO_ROOT, INTEGRATION_SOURCE)
+    const junk = [join(source, '.DS_Store'), join(source, 'brand', '.DS_Store')]
+    const planted = junk.filter((path) => !existsSync(path))
+    try {
+      for (const path of planted) writeFileSync(path, 'Bud1')
+      const { outDir, input } = assemble('1.2.3')
+      expect(existsSync(join(outDir, '.DS_Store'))).toBe(false)
+      expect(existsSync(join(outDir, 'brand', '.DS_Store'))).toBe(false)
+      expect(() => buildIntegrationZip({ integrationDir: outDir, outDir: input.outRoot, version: '1.2.3' })).not.toThrow()
+    } finally {
+      for (const path of planted) rmSync(path, { force: true })
+    }
   })
 
   it('fails loudly without the builds it assembles', () => {

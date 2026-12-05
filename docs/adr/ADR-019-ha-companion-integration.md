@@ -6,8 +6,8 @@ Accepted — maintainer decisions for the companion integration (PR 1 of 2).
 Extends [ADR-010](ADR-010-ha-embed-mode.md) (HA embed), [ADR-017](ADR-017-host-adapter-seam.md)
 (host-adapter seam) and [ADR-018](ADR-018-host-ui-seam.md) (host UI seam): the
 companion is the first real host that is not a demo page. Release packaging
-(the integration zip on the GitHub release, `hacs.json`) is **PR 2** and is
-designed, not built, in [`docs/marketplace.md`](../marketplace.md).
+(the integration zip on the GitHub release, `hacs.json`) followed in PR 2
+([Release packaging](#release-packaging), [`docs/marketplace.md`](../marketplace.md)).
 
 ## Context
 
@@ -325,15 +325,37 @@ Two jobs in `.github/workflows/pages.yml`, no logic in YAML:
 
 - `ha-companion`: `npm ci`, `build:ha`, `lint:ha`, `test:ha`, `test:ha:min`.
 - `ha-validate`: `home-assistant/actions/hassfest` and `hacs/action`
-  (`category: integration`, ignoring only `hacsjson` until PR 2).
+  (`category: integration`, nothing ignored since PR 2).
 
 Brand images (`custom_components/odl_designer/brand/`, HA 2026.3+ and HACS's
 `brands` check) are derived from the maintainer's own logo
 `src/assets/logo.webp` by `ha/tools/brand_images.py` (`npm run brand:ha`);
 `test_brand_images.py` fails when a committed image is stale.
 
-The release pipeline (`auto-release.yml`, `tools/createRelease.ts`, npm and
-pages jobs) is **unchanged** in this PR.
+### Release packaging
+
+PR 1 left the release pipeline unchanged; PR 2 added the install channel:
+
+- `tools/createRelease.ts` (the `version` job) builds the integration from
+  the same library build (`assemble:ha`, manifest `version` = release
+  version without `v`) and attaches `odl_designer.zip` + `.sha256` to every
+  release (`RELEASE_ASSET_NAMES`, so the reconcile path covers them). npm
+  and pages jobs unchanged.
+- `tools/haIntegrationZip.ts` writes the zip: integration files at the zip
+  root (Marketplace/HACS extract it into `custom_components/odl_designer/`),
+  byte-reproducible (fixed metadata, sorted entries, pure-JS deflate), and
+  refuses unstamped versions, missing files and development leftovers.
+- Root `hacs.json`: `zip_release`, `filename`, `homeassistant` = the
+  `min-ha` leg (tied by `ha/tests/test_release_package.py`),
+  `hide_default_branch`.
+- **The release job stays Node-only** — no `uv`, no Python legs. A release
+  job that also had to fetch Home Assistant wheels and the stock release
+  would make every npm/Pages release hostage to PyPI and GitHub downloads
+  for a check the PR's `ha-companion` job already ran on the same tree.
+  Making `ha-companion`/`ha-validate` required checks is the maintainer's
+  lever (repository settings).
+- Every merge is therefore an integration update for Home Assistant users;
+  the cadence options are in [`docs/marketplace.md`](../marketplace.md#release-cadence-every-merge-is-an-update).
 
 ## Consequences
 
