@@ -64,6 +64,13 @@ updating, restart when asked and reload the panel page. To go back, use
 **⋮ → Install another version** on ODL Designer in the Marketplace (the last
 30 releases are listed); restoring a backup is the safer way.
 
+Not every listed version is installable: this repository released the
+designer long before it shipped this integration. **The first installable
+version is the first release after the integration shipped** (its release
+notes say so); older entries in the list are designer-only releases, and
+picking one fails with "Version … is missing the hacs.json file required
+for installation".
+
 ### Uninstall
 
 1. **Settings → Devices & services → ODL Designer → ⋮ → Delete** (removes
@@ -238,4 +245,4 @@ here.
 | "OpenDisplay entry '…' has no data['cached_state']['config']" | Stock entry exists but has not cached the device's config yet (let stock connect to the device once), or a newer stock release changed its layout (report it). |
 | Preview: "… is not allowed" | Add the directory/URL to `allowlist_external_dirs` / `allowlist_external_urls`. |
 | Setup fails "… has no assembled panel" | The source tree was copied instead of `dist-ha/…` or the release zip. |
-| Marketplace install fails "file not downloaded" | The release is seconds old and its zip is still uploading (retry), or its upload failed (report it; the maintainer re-runs the release job). |
+| Marketplace install fails "file not downloaded" | The default branch was picked instead of a release (it is not installable), the release's `odl_designer.zip` was removed (report it; the maintainer re-runs the release job), or GitHub was unreachable or rate-limited the download (retry later; connecting GitHub in the Marketplace raises the limit). |

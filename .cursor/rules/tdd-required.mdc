@@ -33,4 +33,4 @@ Assert **outcomes**, not implementation:
 
 `npm test` → `npm run lint` → `npm run build` (ADR-008). CI uses `npm ci` instead of `npm install`.
 
-HA companion changes (`custom_components/odl_designer/`, `src/ha-panel/`, `ha/`, ADR-019): also `npm run build:ha` → `npm run lint:ha` → `npm run test:ha` → `npm run test:ha:min`. Python tests live in `ha/tests/` and run against the assembled `dist-ha/` directory and the release zip `dist-ha/odl_designer.zip` (installed the way the Marketplace installs it). Release packaging (`tools/haIntegrationZip.ts`, `tools/createRelease.ts`, `hacs.json`): see AGENTS.md CI notes.
+HA companion changes (`custom_components/odl_designer/`, `src/ha-panel/`, `ha/`, ADR-019): also `npm run build:ha` → `npm run lint:ha` → `npm run test:ha` → `npm run test:ha:min`. Python tests live in `ha/tests/` and run against the assembled `dist-ha/` directory and the release zip `dist-ha/odl_designer.zip` (installed the way the Marketplace installs it). Release packaging (`tools/haIntegrationZip.ts`, `tools/createRelease.ts`, `hacs.json`) and the same-repo-only HACS action step: see AGENTS.md CI notes.

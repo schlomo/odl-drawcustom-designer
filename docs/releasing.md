@@ -287,12 +287,22 @@ costs the same ~7 MB either way.
 
 #### Reconciling an `already-released` tag
 
-`gh release create` creates the tag and the release, then uploads the nine
-assets **one at a time**. It is not atomic. If an upload dies, the tag exists
-and is reachable from HEAD, so every later run's `releaseVersion.ts` reports
-`already-released` — and a `createRelease.ts` that merely exited there would
-leave the GitHub release permanently incomplete while npm and Pages sailed
-past it. npm reconciles itself against the registry; the release needs this
+`gh release create` with assets is **not one atomic step**, but it does not
+leave a half-uploaded *published* release either. Since gh 2.x (verified
+against `pkg/cmd/release/create/create.go`, `draftWhileUploading`; the
+`ubuntu-latest` runner ships gh 2.106) it creates the release as a **draft**,
+uploads the assets concurrently, and **publishes only after every upload
+succeeded** — publishing is what creates the tag for `--target`. If an
+upload or the publish fails, it deletes the draft. So a failed creation
+normally leaves **no tag**, and the re-run takes the ordinary create path.
+
+What can still leave a tag whose release is missing assets: an asset
+deleted or replaced by hand, a release created by an older tool, or a run
+killed between publish and exit. Every later run's `releaseVersion.ts` then
+reports `already-released` — and a `createRelease.ts` that merely exited
+there would leave the GitHub release permanently incomplete while npm and
+Pages sailed past it. npm reconciles itself against the registry; the
+release needs this
 (Copilot review on [PR #183](https://github.com/schlomo/odl-drawcustom-designer/pull/183)).
 
 So the `already-released` path reads the release back
@@ -449,7 +459,8 @@ same zip the release attaches.
   differ per CPU). No `zip` binary: Info-ZIP writes host-specific extra
   fields. A golden-digest test (`tests/tools/haIntegrationZip.test.ts`)
   pins the writer's bytes, so the same value must come out on macOS and on
-  CI's Linux.
+  CI's Linux. After a deliberate `pako` upgrade (or writer change) that
+  alters the bytes, re-measure the digest and commit it with the bump.
 - **Refuses loudly:** a manifest or `frontend/build.json` not stamped with
   the release version; a missing `manifest.json`, `brand/icon.png`, panel,
   library, `LICENSE`, `NOTICE` or `THIRD_PARTY.md`; development leftovers
@@ -762,20 +773,20 @@ anything.
 |---|---|---|---|
 | `version` — gate red (`npm test` / `npm run lint`) | Nothing tagged, nothing published, site unchanged | Fix the code and push (or `workflow_dispatch` once fixed) | Recomputes the version from tag ancestry — the version is derived, never stored, so nothing is stale |
 | `version` — `build:lib`, `assemble:ha`, the zip or asset generation | Nothing tagged (those steps run **before** `gh release create`) | Re-run the job | Same as above |
-| `version` — `gh release create`, before the tag was made | Nothing tagged | Re-run the job | Recomputes the same version and retries the creation |
-| `version` — `gh release create`, **after** the tag was made but mid asset upload | Tag + an **incomplete** release exist. If `odl_designer.zip` is the missing one, Home Assistant installs and updates of that version fail ("file not downloaded") — the Marketplace offers the newest release, whatever it carries | Re-run the job **promptly** | The tag is now reachable from HEAD → `already-released` → **reconciles**: reads the release back and uploads exactly the missing assets (`gh release upload --clobber`) |
+| `version` — `gh release create` (an upload or the publish failed) | Nothing tagged, nothing published: gh uploads into a **draft** and deletes it on failure (if that cleanup also fails, an orphan draft remains — harmless, delete it by hand) | Re-run the job | Recomputes the same version and retries the creation |
+| A published release that is **missing an asset** (deleted by hand, created by an older tool, run killed after publish) | Tag + an **incomplete** release. If `odl_designer.zip` is the missing one, Home Assistant installs and updates of that version fail ("file not downloaded") — the Marketplace offers the newest release, whatever it carries | Re-run the job (or `workflow_dispatch` if HEAD is that tag) **promptly** | The tag is reachable from HEAD → `already-released` → **reconciles**: reads the release back and uploads exactly the missing assets (`gh release upload --clobber`) |
 | A release whose integration zip installs but is **broken** (found after release) | Home Assistant users are offered the broken version | Fix forward (merge the fix; the next release supersedes it). To stop offering it meanwhile, mark that GitHub release **pre-release** by hand — the Marketplace offers pre-releases only to users who opted in. Never delete it (a tag without a release fails the reconcile loudly, by design) | — |
 | `npm` | Tag + release exist; **site still deploys** (parallel job, unaffected) | Re-run failed jobs | `tools/publishNpm.ts` asks the registry for that version, gets a 404, downloads the release assets and publishes them |
 | `pages` | Tag + release exist; **npm still publishes** (parallel job, unaffected) | Re-run failed jobs | Rebuilds the site at the same `APP_VERSION` and redeploys — deploying identical content again is harmless |
 | both publishes | Tag + release exist | Re-run failed jobs | Both re-run, again in parallel, each idempotent |
 
-**`gh release create` is not atomic** — it makes the tag and release, then
-uploads assets one by one. That is why the fourth row exists and why the
-`already-released` path reconciles rather than exiting; see
+**`gh release create` is not one atomic step** — draft, concurrent uploads,
+publish, as separate API calls — but it never publishes a release before
+all its assets are uploaded, so there is no window in which the newest
+published release lacks the zip. The `already-released` path still
+**reconciles rather than exiting**, because a published release can lose an
+asset in other ways (the fourth row); see
 [Reconciling an `already-released` tag](#reconciling-an-already-released-tag).
-It also means that for the few seconds of a **successful** upload the newest
-release is visible without its zip; a Home Assistant install that lands in
-exactly that window fails and succeeds when retried.
 
 **Re-runs and workflow artifacts.** The three `upload-artifact` steps left in
 the two workflows (`dist-production-*`, `playwright-report-*`, `dist-pr-*`)
@@ -807,8 +818,8 @@ the release path depends on artifacts at all any more (see
 - **GitHub release** — the `version` job creates one only when the version
   has no tag reachable from HEAD. A re-run after a successful creation sees
   `already-released` and creates nothing, but does **reconcile** the
-  release's assets, so a creation that died mid-upload is repaired rather
-  than frozen. Running it again after that is a no-op.
+  release's assets, so a published release that is missing one is
+  repaired rather than frozen. Running it again after that is a no-op.
 - **Pages** — a deploy of the same `dist/` is a no-op commit on `gh-pages`.
 
 **The one gap, stated plainly.** The npm job reconciles *this run's*

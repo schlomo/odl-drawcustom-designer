@@ -108,7 +108,14 @@ folder), `country` (works everywhere), `hacs` (read but not compared).
    requirements check (`py-opendisplay>=8.8.0` vs core's pinned `8.3.1`) —
    stock's own issue, irrelevant to us.
 2. **HACS action in CI.** `hacs/action@22.5.0`, `category: integration`, in
-   `pages.yml` job `ha-validate`, **nothing ignored**. Its checks:
+   `pages.yml` job `ha-validate`, **nothing ignored**, for **same-repo PRs
+   only**: on `pull_request` the action validates `pull_request.head.repo`
+   (`action/action.py`), so for a fork it would check the fork's
+   description, issues and topics and fail for reasons unrelated to the
+   change. A fork PR's `ha-validate` runs hassfest only and stays green, so
+   the job can be a required check without blocking outside contributors;
+   the maintainer's own PRs (and the run linked in the catalog PR) always
+   run the full action. Its checks:
    `archived`, `brands`, `description`, `hacsjson`, `images` (plugins/themes
    only), `information`, `integration_manifest`, `integration_categories`,
    `issues`, `license`, `topics`. `hacsjson` (`validate/hacsjson.py`) reads
@@ -207,8 +214,11 @@ Pages or the version rule. MAINTAINER ACTION: decide.
 - The catalog bot's checks (Releases, Owner, lint) — they run on the
   catalog PR.
 
-**If the first release goes wrong:** missing zip → "Re-run failed jobs" on
-the `version` job (reconcile uploads it); broken zip → fix forward, and
+**If the first release goes wrong:** creation failed → "Re-run failed jobs"
+on the `version` job (gh publishes only after every asset uploaded and
+deletes the draft on failure, so nothing was tagged and the re-run creates
+the release); a published release missing the zip (only by hand or
+outside tooling) → re-run, and reconcile uploads it; broken zip → fix forward, and
 meanwhile mark that release pre-release by hand so the Marketplace stops
 offering it; wrong `hacs.json` → fix forward (the Marketplace reads
 `hacs.json` at the release tag). Full table:
@@ -251,16 +261,33 @@ merge, hence before the release.
 4. Mark it **ready for review** (drafts are not reviewed). Do not request
    reviews. Expect months.
 
-The catalog's automated checks: brands, core domain conflict, manifest,
-hacs-validation, HACS manifest (`name`), archived, releases (≥ 1),
-owner, license, repository (description, issues, topics), lint jq, lint
-sorted.
+The catalog's automated checks, as `hacs/default`'s workflows define them
+(read 2026-12-05 via `gh api`):
+
+- `checks.yml` ("Check"): **Owner** (submitter is the owner or a major
+  contributor), **Editable PR** (`maintainer_can_modify`), **Releases**
+  (≥ 1 release), **Removed repository**, **Existing repository**, **Core
+  domain conflict** (`odl_designer` is not a core domain), **Hassfest**
+  (runs `ghcr.io/home-assistant/hassfest:latest` on a clone of the
+  **default branch** and **fails on any `[WARNING] [BRAND_IMAGES]` line** —
+  this repository's `ha-validate` hassfest log has none: "Invalid
+  integrations: 0", no brand warning), **HACS action** (`hacs/action@main`
+  on the repository), and **Action checks completed**, which fails if any
+  of these failed.
+- `lint.yml` ("Lint"): **JQ** (every category file parses), **JSON
+  schema**, **Sorted** (`scripts/is_sorted.py`, `str.casefold` order).
+
+One non-failing finding to fix before submitting: the HACS action warns
+"The integration manifest has no categories". It is a warning, not a
+failure, but a reviewer will see it. Fix it in the integration's
+`manifest.json`.
 
 ## Remaining maintainer actions
 
 - Decide the [release cadence](#release-cadence-every-merge-is-an-update) option.
 - Make `ha-companion` and `ha-validate` **required** status checks on
-  `main` (repository settings). The release job deliberately does not rerun
+  `main` (repository settings). Fork-safe: on fork PRs `ha-validate` runs
+  hassfest only (experiment 2). The release job deliberately does not rerun
   the Python legs (it stays Node-only, see ADR-019), so these PR checks are
   what keeps an integration that fails its tests out of a release.
 - Accept or mitigate the mixed-purpose risk (experiment 4).
