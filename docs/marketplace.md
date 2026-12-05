@@ -39,21 +39,21 @@ HACS [include](https://www.hacs.xyz/docs/publish/include/),
 | Installed content is the assembled integration | PLANNED (PR 2) — `zip_release` (below) |
 | A loadable `version` in the installed manifest | DONE (PR 1) for assembly (stamped from `APP_VERSION`); PLANNED (PR 2) for the release zip |
 | Releases | Optional for custom install; PLANNED (PR 2) anyway because the zip lives on the release |
-| Download under 100 MiB / 50,000 files | DONE — assembled dir is ~6 MB, 19 files |
+| Download under 100 MiB / 50,000 files | DONE — assembled dir is ~6 MB, 25 files |
 
 ## (b) Default catalog (`hacs/default`)
 
 | Requirement | Status |
 |-------------|--------|
 | Everything in (a) | PLANNED (PR 2) |
-| HACS action passes **with no `ignore`** | DONE (PR 1) for the other 7 checks; PLANNED (PR 2) for `hacsjson`; MAINTAINER ACTION for `brands` and `topics` (below) |
-| hassfest passes | DONE (PR 1) — CI job `ha-validate`; locally 0 invalid for source and assembled dirs |
+| HACS action passes **with no `ignore`** | DONE (PR 1) for every check but `hacsjson`, which is PLANNED (PR 2) |
+| hassfest passes | DONE (PR 1) — CI job `ha-validate`; locally 0 invalid for source and assembled dirs. `hassfest@master` floats on purpose: hassfest validates against the **current** Home Assistant rules, which is what the catalog review applies. Pinning would not freeze it anyway: the action (also at its `2026.11.0` tag) runs the untagged `ghcr.io/home-assistant/hassfest` image |
 | At least one full GitHub release (tag alone is not enough) | PLANNED (PR 2) |
 | Repo description | DONE (already) |
 | Issues enabled | DONE (already) |
-| Repo topics | MAINTAINER ACTION — repo has none (e.g. `home-assistant`, `hacs`, `integration`, `opendisplay`) |
+| Repo topics | DONE — set by the maintainer; `topics` removed from the HACS action `ignore` |
 | OSI licence GitHub detects | DONE (already) — Apache-2.0 |
-| Brand icon: `custom_components/odl_designer/brand/icon.png` (HA 2026.3+), else brands repo | MAINTAINER ACTION — see experiment 5 |
+| Brand images: `custom_components/odl_designer/brand/` (HA 2026.3+, [brands](https://contributors.home-assistant.io/core/integrations/brands/)) | DONE (PR 1) — `icon.png` 256×256, `icon@2x.png` 512×512, `logo.png` 336×256, `logo@2x.png` 672×512, derived from `src/assets/logo.webp` by `npm run brand:ha`; see experiment 5 |
 | Catalog PR from the owner's **personal** account, `integration` file, alphabetical, template complete with links to release + passing action runs | MAINTAINER ACTION — after PR 2 ships a release |
 | Repo holds "one item of one type" | MAINTAINER ACTION / UNVERIFIED — see experiment 4 |
 | Review time | Months, per the catalog page |
@@ -67,8 +67,10 @@ HACS [include](https://www.hacs.xyz/docs/publish/include/),
    Assistant's **built-in** OpenDisplay integration, which has no
    `drawcustom`. At runtime that dependency would set up the built-in one
    when stock is missing, and our translated "stock missing" abort could
-   never show. Chosen: `after_dependencies: ["opendisplay", "recorder"]` plus
-   an explicit check (ADR-019). Final manifest: 0 invalid. The Marketplace
+   never show. Chosen: no `opendisplay` in `dependencies` or `after_dependencies`
+   (Home Assistant installs the requirements of both lists, so even
+   `after_dependencies` would pull the built-in's pinned `py-opendisplay`)
+   plus an explicit check (ADR-019). Final manifest: 0 invalid. The Marketplace
    docs say nothing about custom-to-custom `dependencies` (UNVERIFIED either
    way). Side finding: hassfest on the stock 4.0.0 zip fails its
    requirements check (`py-opendisplay>=8.8.0` vs core's pinned `8.3.1`) —
@@ -78,8 +80,8 @@ HACS [include](https://www.hacs.xyz/docs/publish/include/),
    (PR #204): **7 of 8 checks passed** — `license`, `information`, `issues`,
    `archived`, `integration_manifest`, `integration_categories`,
    `description` — and only `topics` failed ("The repository has no valid
-   topics"). So `topics` joined `ignore` until the maintainer sets repo
-   topics. Without `hacsjson` in `ignore` the action cannot pass — the check
+   topics"). So `topics` joined `ignore` until the maintainer set repo
+   topics (now done; `topics` and `brands` left `ignore`). Without `hacsjson` in `ignore` the action cannot pass — the check
    exists to require the file — so turning it back on is PR 2's job. Note:
    the `22.5.0` tag pins the action wrapper only; it pulls the
    `ghcr.io/hacs/action:main` image, so the checks themselves float.
@@ -96,12 +98,15 @@ HACS [include](https://www.hacs.xyz/docs/publish/include/),
    this repo meets (only `integration`). No page addresses non-HACS content
    (npm, a website). UNVERIFIED; MAINTAINER ACTION to accept the risk of a
    catalog reviewer reading it otherwise (fallback: a thin release-only repo).
-5. **Brand icon.** The only candidate in the repo is `public/favicon.webp`
-   (256×236, WebP, opaque, provenance and licence not recorded). The brands
-   spec asks for a square, trimmed PNG, 256×256 (`icon@2x.png` 512×512),
-   preferably transparent, no Home Assistant branding. Not added: MAINTAINER
-   ACTION to supply an icon with known provenance. Until then `brands` stays
-   in `ignore`.
+5. **Brand images.** The maintainer confirmed (2026-12-05) that the
+   product logo `src/assets/logo.webp` (792×603, transparent) is his own
+   artwork and may be used. HACS's `brands` check
+   (`hacs/integration` `validate/brands.py`) passes when
+   `custom_components/<domain>/brand/icon.png` is in the repository tree, and
+   only otherwise falls back to the brands repository. `ha/tools/brand_images.py`
+   pads the logo onto a transparent square for the icons (no distortion) and
+   keeps its aspect ratio for the logos, downscaling only;
+   `ha/tests/test_brand_images.py` fails when the committed images are stale.
 
 ## PR 2 design: release packaging
 
@@ -146,8 +151,8 @@ Constraint: the release pipeline's contract in
 7. **npm and Pages untouched.** `tools/publishNpm.ts` downloads only the
    release assets it names, so the zip never reaches npm, and Pages never
    reads release assets; neither job changes.
-8. **CI.** Drop `hacsjson` from `ha-validate`'s `ignore` in the same PR;
-   drop `brands` and `topics` when the icon and topics land. A tool test asserts the zip extracts to
+8. **CI.** Drop `hacsjson` from `ha-validate`'s `ignore` in the same PR
+   (the last one left). A tool test asserts the zip extracts to
    exactly the assembled directory.
 
 **Risk — every push to `main` is an integration update.** Auto-release cuts
