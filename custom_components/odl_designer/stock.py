@@ -65,9 +65,6 @@ class StockProblem:
 
     translation_key: str
     problem: str
-    # A failed requirements install (e.g. offline at boot) may succeed later:
-    # setup retries instead of failing for good.
-    transient: bool = False
 
 
 def _is_fork(integration: Integration) -> bool:
@@ -107,10 +104,11 @@ async def async_stock_problem(hass: HomeAssistant) -> StockProblem | None:
     try:
         await async_get_integration_with_requirements(hass, STOCK_DOMAIN)
     except RequirementsNotFound as err:
+        # HA remembers a failed pip install (`install_failure_history`) and
+        # refuses later attempts without running pip until a restart, so a
+        # setup retry could never succeed: say so instead.
         return StockProblem(
-            "stock_missing",
-            f"its requirements could not be installed: {err}",
-            transient=True,
+            "stock_requirements", f"its requirements could not be installed: {err}"
         )
     for name in STOCK_LIBRARIES:
         try:

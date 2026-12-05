@@ -8,7 +8,8 @@
     "abort": {
       "single_instance_allowed": "[%key:common::config_flow::abort::single_instance_allowed%]",
       "stock_missing": "ODL Designer needs the OpenDisplay custom integration 4.0.0 or later (github.com/OpenDisplay/Home_Assistant_Integration), installed and loaded beside it. Problem: {problem}.",
-      "stock_fork": "ODL Designer needs the stock OpenDisplay custom integration, but the designer fork is installed under its name ({problem}). Remove the fork and install stock OpenDisplay 4.0.0 or later: see \"Migrating from the designer fork\" in docs/ha-companion.md."
+      "stock_fork": "ODL Designer needs the stock OpenDisplay custom integration, but the designer fork is installed under its name ({problem}). Remove the fork and install stock OpenDisplay 4.0.0 or later: see \"Migrating from the designer fork\" in docs/ha-companion.md.",
+      "stock_requirements": "ODL Designer needs the OpenDisplay custom integration's libraries, and Home Assistant could not install them ({problem}). Home Assistant does not retry a failed install until it restarts: make sure it can reach the internet, then restart it."
     }
   },
   "exceptions": {
@@ -17,6 +18,9 @@
     },
     "stock_fork": {
       "message": "ODL Designer needs the stock OpenDisplay custom integration, but the designer fork is installed under its name ({problem}). Remove the fork and install stock OpenDisplay 4.0.0 or later: see \"Migrating from the designer fork\" in docs/ha-companion.md."
+    },
+    "stock_requirements": {
+      "message": "ODL Designer needs the OpenDisplay custom integration's libraries, and Home Assistant could not install them ({problem}). Restart Home Assistant once it is online."
     }
   },
   "issues": {
@@ -27,6 +31,10 @@
     "stock_fork": {
       "title": "ODL Designer found the designer fork instead of OpenDisplay",
       "description": "ODL Designer needs the stock OpenDisplay custom integration, but the designer fork is installed under its name ({problem}). Remove the fork and install stock OpenDisplay 4.0.0 or later: see \"Migrating from the designer fork\" in docs/ha-companion.md. Your OpenDisplay config entries and devices survive the switch."
+    },
+    "stock_requirements": {
+      "title": "ODL Designer is waiting for the OpenDisplay libraries",
+      "description": "Home Assistant could not install the libraries of the OpenDisplay custom integration ({problem}), usually because it was offline while starting. It does not retry a failed install until it restarts: make sure Home Assistant can reach the internet, then restart Home Assistant once it is online."
     }
   }
 }

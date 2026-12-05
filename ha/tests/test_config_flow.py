@@ -207,20 +207,64 @@ async def test_setup_with_the_designer_fork_raises_the_fork_repair(
     assert issue.translation_key == "stock_fork"
 
 
-async def test_a_failed_requirements_install_is_retried_not_fatal(
+async def test_a_failed_requirements_install_fails_until_a_restart(
     hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A transient pip failure (offline at boot) leaves the entry retrying."""
-    from homeassistant.requirements import RequirementsNotFound
+    """Offline at boot: a pip failure is final until HA restarts, and says so.
 
-    from custom_components.odl_designer import stock
+    Exercises HA's real requirements manager (pytest-homeassistant skips pip by
+    default): it records the failure in `install_failure_history` and refuses
+    every later attempt without running pip, so a setup retry could never
+    succeed. The entry fails for good with a repair issue telling the user
+    to restart once online; the second attempt proves pip is not re-run.
+    """
+    from homeassistant import requirements
 
-    async def offline(*_args: object) -> None:
-        raise RequirementsNotFound("opendisplay", ["py-opendisplay>=8.8.0"])
+    pip_runs: list[str] = []
 
-    monkeypatch.setattr(stock, "async_get_integration_with_requirements", offline)
+    def offline_pip(req: str, _kwargs: object) -> bool:
+        pip_runs.append(req)
+        return False
+
+    monkeypatch.setattr(hass.config, "skip_pip", False)
+    monkeypatch.setattr(
+        requirements.pkg_util,
+        "is_installed",
+        lambda req: not req.startswith("py-opendisplay"),
+    )
+    monkeypatch.setattr(requirements, "_install_with_retry", offline_pip)
+
     entry = MockConfigEntry(domain=DOMAIN)
     entry.add_to_hass(hass)
     assert not await hass.config_entries.async_setup(entry.entry_id)
-    assert entry.state is ConfigEntryState.SETUP_RETRY
+    assert entry.state is ConfigEntryState.SETUP_ERROR
     assert "py-opendisplay" in (entry.reason or "")
+    assert any(req.startswith("py-opendisplay") for req in pip_runs)
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, "stock_missing")
+    assert issue is not None
+    assert issue.translation_key == "stock_requirements"
+    assert "py-opendisplay" in issue.translation_placeholders["problem"]
+
+    runs_before = len(pip_runs)
+    assert not await hass.config_entries.async_reload(entry.entry_id)
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    assert len(pip_runs) == runs_before
+
+
+async def test_a_successful_setup_clears_a_stale_stock_issue(
+    hass: HomeAssistant,
+) -> None:
+    """Once stock is usable, an issue left by an earlier failure goes away."""
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        "stock_missing",
+        is_fixable=False,
+        severity=ir.IssueSeverity.ERROR,
+        translation_key="stock_requirements",
+        translation_placeholders={"problem": "offline"},
+    )
+    entry = MockConfigEntry(domain=DOMAIN)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "stock_missing") is None
