@@ -11,7 +11,7 @@ companion would hand out raw bytes (asset view) or dithered pixels (render).
 
 from __future__ import annotations
 
-from pathlib import Path
+from pathlib import Path, PurePath
 
 from homeassistant.core import HomeAssistant
 
@@ -47,3 +47,19 @@ def may_read_file(hass: HomeAssistant, path: str, *, is_admin: bool) -> bool:
 def may_fetch_url(hass: HomeAssistant, url: str, *, is_admin: bool) -> bool:
     """Return whether this user may have the companion fetch `url`."""
     return is_admin and hass.config.is_allowed_external_url(url)
+
+
+def find_font(search_dirs: list[str], name: str) -> Path | None:
+    """Return the resolved file a bare font name means, searched as odl-renderer does.
+
+    Callers vet the result with `may_read_file`: a font directory or a font
+    file may be a symlink to anywhere.
+    """
+    file_name = name if name.endswith((".ttf", ".otf")) else f"{name}.ttf"
+    if PurePath(file_name).is_absolute() or ".." in PurePath(file_name).parts:
+        return None
+    for directory in search_dirs:
+        candidate = Path(directory, file_name)
+        if candidate.is_file():
+            return candidate.resolve()
+    return None

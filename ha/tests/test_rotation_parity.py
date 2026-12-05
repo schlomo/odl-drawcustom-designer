@@ -3,8 +3,11 @@
 For every (mounting rotation, rotate) pair, the same payload goes through
 the companion's render endpoint and through the real stock
 `opendisplay.drawcustom` (dry run); the frame stock prepares for upload is
-captured at its `_prepare_frame` and compared with the preview. This is the
-guard that preview orientation and dithering cannot drift from what the
+captured at its `_prepare_frame`. The preview is the logical drawing surface
+the designer's preview contract asks for (`src/embed/types.ts`
+`HostDisplayGeometry`): stock's own `preview_image` of that frame. Turned back
+by the mounting rotation plus `rotate`, it is the uploaded frame itself --
+the guard that preview dithering and orientation cannot drift from what the
 display receives.
 """
 
@@ -15,13 +18,13 @@ from typing import Any
 from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant
-from opendisplay import ColorScheme
+from opendisplay import ColorScheme, Rotation, preview_image
 from PIL import Image, ImageChops
 import pytest
 from pytest_homeassistant.typing import ClientSessionGenerator
 
 from .conftest import AddStockDisplay
-from .displays import Panel
+from .displays import Panel, device_config
 from .render_client import CORNER, TEXT, render
 
 pytestmark = pytest.mark.usefixtures("companion", "config_dir")
@@ -81,28 +84,52 @@ async def test_preview_equals_stock_prepared_frame(
     rotate: int,
 ) -> None:
     """Same pixels for every mounting rotation and rotate delta."""
-    display = await add_stock_display(
-        Panel(f"Base {base}", 296, 128, ColorScheme.BWR, rotation=base)
-    )
+    panel = Panel(f"Base {base}", 296, 128, ColorScheme.BWR, rotation=base)
+    display = await add_stock_display(panel)
     status, preview = await render(
         await hass_client(),
         {"device_id": display.device_id, "payload": PAYLOAD, "rotate": rotate},
     )
     assert status == 200, preview
     sent = await _stock_frame(hass, display.device_id, rotate, stock_frames)
-    assert preview.size == sent.size
+    logical = preview_image(sent, config=device_config(panel), rotate=Rotation(rotate))
+    _assert_same(preview, logical)
+    # The logical surface: the payload's coordinate space, quarter turns swapped.
+    if (base + rotate) % 180 == 90:
+        assert preview.size == (128, 296)
+    else:
+        assert preview.size == (296, 128)
+    _assert_same(_turn_clockwise(preview, (base + rotate) % 360), sent)
+
+
+def _turn_clockwise(image: Image.Image, degrees: int) -> Image.Image:
+    """Undo `preview_image`: back to the panel's own pixel grid."""
+    transposes = {
+        90: Image.Transpose.ROTATE_270,
+        180: Image.Transpose.ROTATE_180,
+        270: Image.Transpose.ROTATE_90,
+    }
+    return image.transpose(transposes[degrees]) if degrees else image
+
+
+def _assert_same(actual: Image.Image, expected: Image.Image) -> None:
+    assert actual.size == expected.size
     assert (
-        ImageChops.difference(preview.convert("RGB"), sent.convert("RGB")).getbbox()
+        ImageChops.difference(actual.convert("RGB"), expected.convert("RGB")).getbbox()
         is None
     )
 
 
-async def test_quarter_turns_differ_in_content_not_only_shape(
+async def test_quarter_turns_preview_the_same_logical_surface(
     hass: HomeAssistant,
     add_stock_display: AddStockDisplay,
     hass_client: ClientSessionGenerator,
 ) -> None:
-    """90 and 270 share a shape; a sign error would still pass a dimension check."""
+    """90 and 270 both show the design upright -- an accepted limit (ADR-019).
+
+    The preview cannot tell a 90 from a 270 mounting; the parity test above
+    still proves each one's uploaded frame matches stock's, sign included.
+    """
     display = await add_stock_display(Panel("Turns", 296, 128, ColorScheme.BWR))
     client = await hass_client()
     _, ninety = await render(
@@ -111,10 +138,5 @@ async def test_quarter_turns_differ_in_content_not_only_shape(
     _, two_seventy = await render(
         client, {"device_id": display.device_id, "payload": PAYLOAD, "rotate": 270}
     )
-    assert ninety.size == two_seventy.size
-    assert (
-        ImageChops.difference(
-            ninety.convert("RGB"), two_seventy.convert("RGB")
-        ).getbbox()
-        is not None
-    )
+    assert ninety.size == (128, 296)
+    _assert_same(ninety, two_seventy)

@@ -7,8 +7,10 @@ image entity), no dispatch, no BLE. For a real display it reproduces what
 `opendisplay.drawcustom` computes before upload: the canvas is generated at
 the surface the payload is authored for, then `prepare_image` dithers it with
 the send path's defaults (const.py, pinned by ha/tests/test_send_parity.py) onto
-the device's own pixel grid -- ha/tests/test_rotation_parity.py compares the
-result pixel for pixel with stock's own prepared frame.
+the device's own pixel grid, and stock's own `preview_image` turns that frame
+back onto the logical surface the designer draws on --
+ha/tests/test_rotation_parity.py compares both with stock's prepared frame,
+pixel for pixel.
 
 Sources are held to Home Assistant's allowlists (the semantics of the stock
 integration's open PR #149): an http(s) image must be in
@@ -27,6 +29,8 @@ import logging
 import os
 from typing import Any
 
+from homeassistant.auth.models import User
+from homeassistant.auth.permissions.const import POLICY_READ
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from odl_renderer import SourceNotAllowedError, generate_image
@@ -43,12 +47,13 @@ from opendisplay import (
     Rotation,
     SystemConfig,
     prepare_image,
+    preview_image,
 )
 from opendisplay.models.enums import PowerMode
 from PIL import Image as PILImage
 import voluptuous as vol
 
-from .access import NON_ADMIN_REFUSAL, may_fetch_url, may_read_file
+from .access import NON_ADMIN_REFUSAL, find_font, may_fetch_url, may_read_file
 from .capabilities import base_rotation_of, color_scheme_of
 from .const import (
     FONT_SUBDIRS,
@@ -65,6 +70,8 @@ _LOGGER = logging.getLogger(__name__)
 
 # A preview runs on every debounced edit; nothing legitimate is this large.
 MAX_ELEMENTS = 1000
+# A plot asks the recorder for this window; HA keeps 10 days by default.
+MAX_PLOT_DURATION_SECONDS = 31 * 24 * 60 * 60
 
 
 def names_only(enum_class: type[Enum]) -> Callable[[Any], Enum]:
@@ -126,11 +133,12 @@ class RenderJob:
     dither: DitherMode
     rotate: int
     # A real display is prepared device-facing (its own pixel grid, `rotate`
-    # composed onto its base rotation); the Virtual display has no device and
-    # is prepared on the logical surface.
+    # composed onto its base rotation) and then turned back onto the logical
+    # surface; the Virtual display has no device and is prepared on it.
     device_facing: bool
-    # Whose request this is: decides which sources it may read (access.py).
-    is_admin: bool
+    # Whose request this is: decides which sources (access.py) and which
+    # entities' history it may read.
+    user: User
 
 
 def virtual_config(width: int, height: int, color_scheme: int) -> GlobalConfig:
@@ -203,6 +211,39 @@ def font_search_dirs(hass: HomeAssistant) -> list[str]:
     return [path for path in candidates if os.path.isdir(path)]
 
 
+FONT_KEYS = frozenset({"font", "font_name"})
+
+
+def vet_fonts(hass: HomeAssistant, payload: Any, *, is_admin: bool) -> Any:
+    """Replace bare font names with vetted absolute paths (blocking).
+
+    odl-renderer loads a name found in its `font_dirs` without asking
+    `allow_source`, so the renderer gets no `font_dirs` at all: a name found
+    here becomes its resolved path (which the renderer does check), a name
+    found nowhere is left for its bundled fonts, and a name whose file this
+    user may not read is refused.
+    """
+    search_dirs = font_search_dirs(hass)
+
+    def vet(node: Any) -> Any:
+        if isinstance(node, list):
+            return [vet(item) for item in node]
+        if not isinstance(node, dict):
+            return node
+        vetted = {}
+        for key, value in node.items():
+            if key in FONT_KEYS and isinstance(value, str) and not os.path.isabs(value):
+                path = find_font(search_dirs, value)
+                if path is not None:
+                    if not may_read_file(hass, str(path), is_admin=is_admin):
+                        raise SourceNotAllowedError("file", value)
+                    value = str(path)
+            vetted[key] = vet(value)
+        return vetted
+
+    return vet(payload)
+
+
 def source_guard(hass: HomeAssistant, *, is_admin: bool) -> Callable[[str, str], bool]:
     """Return the renderer's source policy for one user (access.py)."""
 
@@ -216,16 +257,34 @@ def source_guard(hass: HomeAssistant, *, is_admin: bool) -> Callable[[str, str],
     return allow_source
 
 
-class _HistoryProvider:
-    """Recorder history for `plot` elements (odl-renderer's DataProvider shape)."""
+class HistoryRefused(Exception):
+    """A plot asked for history this request may not have; safe to show."""
 
-    def __init__(self, hass: HomeAssistant) -> None:
+
+class _HistoryProvider:
+    """Recorder history for `plot` elements (odl-renderer's DataProvider shape).
+
+    Filters like Home Assistant's own history API: the requesting user's
+    `POLICY_READ` on every entity, before the recorder is asked.
+    """
+
+    def __init__(self, hass: HomeAssistant, user: User) -> None:
         self._hass = hass
+        self._user = user
 
     async def get_history(
         self, entity_ids: list[str], start: Any, end: Any
     ) -> dict[str, list[dict]]:
         """Return significant states per entity, first one as a plain dict."""
+        if (end - start).total_seconds() > MAX_PLOT_DURATION_SECONDS:
+            raise HistoryRefused(
+                f"plot: duration is limited to {MAX_PLOT_DURATION_SECONDS} seconds"
+            )
+        for entity_id in entity_ids:
+            if not self._user.permissions.check_entity(entity_id, POLICY_READ):
+                raise HistoryRefused(
+                    f"plot: you may not read the history of {entity_id}"
+                )
         from homeassistant.components.recorder import get_instance
         from homeassistant.components.recorder.history import (
             get_significant_states,
@@ -267,9 +326,13 @@ def _prepare(job: RenderJob, img: PILImage.Image) -> bytes:
         "dbs": SEND_DEFAULT_REFINE_DITHERING,
     }
     if job.device_facing:
-        _, _, dithered = prepare_image(
+        _, _, frame = prepare_image(
             img, config=job.config, rotate=Rotation(job.rotate), **common
         )
+        # The designer shows the logical drawing surface (its preview
+        # contract), as stock's own preview does: turn the device-facing
+        # frame back by the mounting rotation plus `rotate`.
+        dithered = preview_image(frame, config=job.config, rotate=Rotation(job.rotate))
     else:
         display = job.config.displays[0]
         _, _, dithered = prepare_image(
@@ -301,6 +364,9 @@ async def async_render_png(hass: HomeAssistant, job: RenderJob) -> bytes:
         width, height = display.pixel_width, display.pixel_height
     payload = expand_payload_images(job.payload, hass.config.path("www"))
     try:
+        payload = await hass.async_add_executor_job(
+            functools.partial(vet_fonts, hass, payload, is_admin=job.user.is_admin)
+        )
         img = await generate_image(
             width=width,
             height=height,
@@ -308,12 +374,12 @@ async def async_render_png(hass: HomeAssistant, job: RenderJob) -> bytes:
             background=job.background,
             accent_color=color_scheme_of(display).accent_color,
             session=async_get_clientsession(hass),
-            data_provider=_HistoryProvider(hass),
-            font_dirs=await hass.async_add_executor_job(font_search_dirs, hass),
-            allow_source=source_guard(hass, is_admin=job.is_admin),
+            data_provider=_HistoryProvider(hass, job.user),
+            font_dirs=[],
+            allow_source=source_guard(hass, is_admin=job.user.is_admin),
         )
     except SourceNotAllowedError as err:
-        if not job.is_admin:
+        if not job.user.is_admin:
             raise RenderError(f"{err.source} {NON_ADMIN_REFUSAL}") from err
         where = (
             "allowlist_external_urls"
@@ -324,6 +390,9 @@ async def async_render_png(hass: HomeAssistant, job: RenderJob) -> bytes:
             f"{err.source} is not allowed; add it to {where} in configuration.yaml"
         ) from err
     except Exception as err:
+        # odl-renderer wraps a data provider's error in its own ValueError.
+        if isinstance(err.__cause__, HistoryRefused):
+            raise RenderError(str(err.__cause__)) from err
         # The text can carry filesystem detail; the user gets a generic answer.
         _LOGGER.debug("designer render failed: %r", err)
         raise RenderError(

@@ -19,7 +19,7 @@ from PIL import Image as PILImage
 import voluptuous as vol
 
 from . import stock
-from .access import may_read_file
+from .access import find_font, may_read_file
 from .const import ASSET_URL, DOMAIN, RENDER_URL
 from .local_paths import expand_local_reference
 from .render import (
@@ -97,7 +97,7 @@ class RenderView(HomeAssistantView):
             dither=data["dither"],
             rotate=rotate,
             device_facing=device_facing,
-            is_admin=request["hass_user"].is_admin,
+            user=request["hass_user"],
         )
         try:
             png = await async_render_png(hass, job)
@@ -109,17 +109,13 @@ class RenderView(HomeAssistantView):
 def _resolve_font(
     search_dirs: list[str], name: str, may_read: Callable[[str], bool]
 ) -> Path | None:
-    """Resolve a font the way odl-renderer does: absolute path, else bare name in the font dirs."""
-    if name.startswith("/"):
-        path = Path(name)
-        return path if may_read(name) and path.is_file() else None
-    file_name = name if name.endswith((".ttf", ".otf")) else f"{name}.ttf"
-    for directory in search_dirs:
-        root = Path(directory).resolve()
-        candidate = (root / file_name).resolve()
-        if candidate.is_relative_to(root) and candidate.is_file():
-            return candidate
-    return None
+    """Resolve a font the way the render does: absolute path, else bare name in the font dirs."""
+    path = (
+        Path(name).resolve() if name.startswith("/") else find_font(search_dirs, name)
+    )
+    if path is None or not path.is_file() or not may_read(str(path)):
+        return None
+    return path
 
 
 def _read_font(
