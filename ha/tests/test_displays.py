@@ -9,8 +9,10 @@ from __future__ import annotations
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
 from opendisplay import ColorScheme
 import pytest
+from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.typing import MockHAClientWebSocket, WebSocketGenerator
 
 from .conftest import AddStockDisplay
@@ -209,3 +211,125 @@ async def test_unsubscribing_stops_the_updates(
     await add_stock_display(BWR)
     await client.send_json_auto_id({"type": "ping"})
     assert (await client.receive_json())["type"] == "pong"
+
+
+@pytest.mark.usefixtures("companion")
+async def test_one_broken_display_does_not_hide_the_others(
+    hass: HomeAssistant,
+    add_stock_display: AddStockDisplay,
+    hass_ws_client: WebSocketGenerator,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A display whose spec cannot be built (e.g. a palette error) is named, not fatal."""
+    from custom_components.odl_designer import capabilities
+
+    kept = await add_stock_display(BWR)
+    broken = await add_stock_display(MONO)
+    build_spec = capabilities._display_spec
+
+    def failing_for_mono(display):
+        if int(display.pixel_width) == MONO.width:
+            raise ValueError("no palette for this panel")
+        return build_spec(display)
+
+    monkeypatch.setattr(capabilities, "_display_spec", failing_for_mono)
+    answer = await _displays(hass, hass_ws_client)
+    assert _ids(answer) == [kept.device_id]
+    assert "OpenDisplay Small Mono" in answer["error"]
+    assert "no palette for this panel" in answer["error"]
+    assert broken.entry.entry_id in caplog.text
+
+
+@pytest.mark.usefixtures("companion")
+async def test_a_failed_build_is_an_error_event_and_the_subscription_lives_on(
+    hass: HomeAssistant,
+    add_stock_display: AddStockDisplay,
+    hass_ws_client: WebSocketGenerator,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Even a failure outside any one display reaches the panel, and later builds recover."""
+    from custom_components.odl_designer import stock
+
+    loaded_entries = stock.loaded_entries
+    calls = 0
+
+    def failing_once(hass_: HomeAssistant):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("registry exploded")
+        return loaded_entries(hass_)
+
+    monkeypatch.setattr(stock, "loaded_entries", failing_once)
+    client, result = await _subscribe(hass, hass_ws_client)
+    assert result["success"], result
+    first = await _next(client)
+    assert first["displays"] == []
+    assert "registry exploded" in first["error"]
+
+    display = await add_stock_display(BWR)
+    event = await _next(client)
+    while _ids(event) != [display.device_id]:
+        event = await _next(client)
+    assert event["error"] is None
+
+
+@pytest.mark.usefixtures("companion")
+async def test_renaming_a_display_is_pushed(
+    hass: HomeAssistant,
+    add_stock_display: AddStockDisplay,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """The label follows a rename in the device registry."""
+    display = await add_stock_display(BWR)
+    client, result = await _subscribe(hass, hass_ws_client)
+    assert result["success"], result
+    await _next(client)
+    dr.async_get(hass).async_update_device(display.device_id, name_by_user="Kitchen")
+    event = await _next(client)
+    assert [target["label"] for target in event["displays"]] == ["Kitchen"]
+
+
+@pytest.mark.usefixtures("companion")
+async def test_a_burst_of_device_changes_is_coalesced_and_others_are_ignored(
+    hass: HomeAssistant,
+    add_stock_display: AddStockDisplay,
+    hass_ws_client: WebSocketGenerator,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """N registry events cost a bounded number of builds; the last list is right."""
+    from custom_components.odl_designer import websocket
+
+    display = await add_stock_display(BWR)
+    client, result = await _subscribe(hass, hass_ws_client)
+    assert result["success"], result
+    await _next(client)
+
+    builds = 0
+    build = websocket.async_displays_message
+
+    async def counted(hass_: HomeAssistant):
+        nonlocal builds
+        builds += 1
+        return await build(hass_)
+
+    monkeypatch.setattr(websocket, "async_displays_message", counted)
+
+    other = MockConfigEntry(domain="test")
+    other.add_to_hass(hass)
+    registry = dr.async_get(hass)
+    for n in range(20):
+        registry.async_get_or_create(
+            config_entry_id=other.entry_id, identifiers={("test", f"other-{n}")}
+        )
+    await hass.async_block_till_done()
+    assert builds == 0
+
+    for n in range(50):
+        registry.async_update_device(display.device_id, name_by_user=f"Name {n}")
+    await hass.async_block_till_done()
+    assert 1 <= builds <= 2
+    event = await _next(client)
+    while event["displays"][0]["label"] != "Name 49":
+        event = await _next(client)

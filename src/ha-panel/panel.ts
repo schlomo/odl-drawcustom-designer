@@ -58,6 +58,8 @@ const CSS = `
 .mount>*{width:100%!important;height:100%!important;max-width:none!important;box-sizing:border-box}
 .error{padding:12px 16px;color:var(--error-color,#db4437);border-bottom:1px solid var(--error-color,#db4437)}
 .error[hidden]{display:none}
+.notice{padding:12px 16px;color:var(--secondary-text-color,#57534e);border-bottom:1px solid var(--divider-color,#e7e5e4)}
+.notice[hidden]{display:none}
 .topbar{display:flex;align-items:center;gap:8px;box-sizing:border-box;height:calc(48px + var(--safe-area-inset-top,env(safe-area-inset-top,0px)));padding:var(--safe-area-inset-top,env(safe-area-inset-top,0px)) 4px 0;flex:0 0 auto;border-bottom:1px solid var(--divider-color,#e7e5e4);background:var(--app-header-background-color,var(--primary-background-color,#fafaf9));color:var(--app-header-text-color,var(--primary-text-color,#1c1917));font-size:20px}
 .topbar[hidden]{display:none}
 .menu{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border:0;border-radius:50%;background:transparent;color:inherit;cursor:pointer}
@@ -86,6 +88,10 @@ export class OdlDesignerPanel extends HTMLElement {
   // awaited carries an older number and must not land.
   private session = 0
   private subscription: Promise<(() => unknown) | null> | null = null
+  // After a refused subscription: the `hass` it was refused under. It is
+  // retried once Home Assistant's config or connection is a new object (an
+  // integration loaded, a reconnect) — never per state update, never by timer.
+  private refusedUnder: { config: unknown; connection: unknown } | null = null
   // The newest displays event of this connection; `null` before the first.
   private displays: DisplaysResult | null = null
   private displaySpecs = new Map<string, HostDisplaySpec>()
@@ -142,7 +148,7 @@ export class OdlDesignerPanel extends HTMLElement {
       root.innerHTML =
         `<style>${CSS}</style><div class="host">` +
         `<div class="topbar" hidden><button class="menu" type="button" aria-label="Open the Home Assistant sidebar">${MENU_ICON}</button><span>ODL Designer</span></div>` +
-        `<div class="error" hidden></div><div class="mount"></div></div>`
+        `<div class="error" hidden></div><div class="notice" hidden></div><div class="mount"></div></div>`
       root.querySelector('.menu')!.addEventListener('click', () => {
         this.dispatchEvent(new Event(TOGGLE_MENU_EVENT, { bubbles: true, composed: true }))
       })
@@ -166,6 +172,7 @@ export class OdlDesignerPanel extends HTMLElement {
     this.session++
     void this.subscription?.then((unsubscribe) => unsubscribe?.())
     this.subscription = null
+    this.refusedUnder = null
     this.displays = null
     this.selectedTargetId = null
     this.yamlValid = true
@@ -195,7 +202,11 @@ export class OdlDesignerPanel extends HTMLElement {
   }
 
   private showError(message: string | null): void {
-    const el = this.shadowRoot?.querySelector<HTMLElement>('.error')
+    this.showBanner('.error', message)
+  }
+
+  private showBanner(selector: '.error' | '.notice', message: string | null): void {
+    const el = this.shadowRoot?.querySelector<HTMLElement>(selector)
     if (!el) return
     el.textContent = message ?? ''
     el.hidden = message === null
@@ -206,14 +217,21 @@ export class OdlDesignerPanel extends HTMLElement {
   }
 
   /**
-   * Subscribe once per connection. The first event (or a failed
-   * subscription) mounts the designer with the newest displays; every later
-   * event replaces the target list. Events of an earlier connection are
-   * dropped, so a stale answer can never mount or overwrite anything.
+   * Subscribe once per connection. Whatever comes first — the first event,
+   * the confirmed subscription, or its refusal — mounts the designer, so the
+   * panel is never left blank: until a list arrives it says it is waiting,
+   * and a refusal or an event's `error` is shown. Every event replaces the
+   * target list. Events of an earlier connection are dropped, so a stale
+   * answer can never mount or overwrite anything. A refused subscription is
+   * tried again on a later `hass` whose config or connection changed.
    */
   private subscribeDisplays(): void {
-    const connection = this._hass?.connection
-    if (this.subscription || !connection || !this.isConnected) return
+    const hass = this._hass
+    const connection = hass?.connection
+    if (this.subscription || !hass || !connection || !this.isConnected) return
+    const refused = this.refusedUnder
+    if (refused && refused.config === hass.config && refused.connection === connection) return
+    this.refusedUnder = null
     const session = this.session
     this.subscription = connection
       .subscribeMessage((event) => {
@@ -221,12 +239,18 @@ export class OdlDesignerPanel extends HTMLElement {
       }, { type: SUBSCRIBE_DISPLAYS })
       .then(
         (unsubscribe) => {
-          if (session === this.session) return unsubscribe
-          void unsubscribe()
-          return null
+          if (session !== this.session) {
+            void unsubscribe()
+            return null
+          }
+          if (!this.displays) this.showBanner('.notice', 'Waiting for the OpenDisplay displays from Home Assistant…')
+          this.mountDesigner()
+          return unsubscribe
         },
         (err: unknown) => {
           if (session !== this.session) return null
+          this.subscription = null
+          this.refusedUnder = { config: hass.config, connection }
           this.showError(`ODL Designer cannot read the OpenDisplay displays: ${errorMessage(err)}`)
           this.mountDesigner()
           return null
@@ -238,6 +262,7 @@ export class OdlDesignerPanel extends HTMLElement {
     this.displays = event
     this.wwwDir = event.www_dir
     this.displaySpecs = new Map(event.displays.map((d) => [d.id, d.display]))
+    this.showBanner('.notice', null)
     this.showError(event.error ? `ODL Designer cannot read the OpenDisplay displays: ${event.error}` : null)
     if (this.handle) {
       this.handle.setTargets(targetsFrom(event))

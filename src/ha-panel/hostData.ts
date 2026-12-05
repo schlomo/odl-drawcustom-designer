@@ -15,6 +15,8 @@ export interface HomeAssistant {
   /** HA hides its sidebar on narrow layouts and when the user set "always hidden". */
   dockedSidebar?: 'docked' | 'always_hidden' | 'auto'
   themes?: { darkMode?: unknown }
+  /** Replaced by Home Assistant whenever its configuration (e.g. the loaded integrations) changes. */
+  config?: unknown
   connection?: SubscribeConnection
   callWS<T>(message: Record<string, unknown>): Promise<T>
   callService(
