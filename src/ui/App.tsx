@@ -195,6 +195,8 @@ export function App({ bootstrap, host }: AppProps) {
     clearElements,
     loadDemo,
     importNormalization,
+    persistenceNotice,
+    isWorkPersisted,
     dismissImportNormalization,
     nudgeSelectedElements,
     selectAllInRect,
@@ -293,13 +295,14 @@ export function App({ bootstrap, host }: AppProps) {
       lastEditAt,
       payloadRevision,
       selectedElementCount: selectedIndices.length,
+      persisted: isWorkPersisted(),
     }
     if (!yamlBlocked) {
       return Object.freeze(base)
     }
     const summary = summarizeStatusMessages(yamlStatusMessages) ?? 'YAML document is invalid'
     return Object.freeze({ ...base, yamlErrorSummary: firstLineOf(summary) })
-  }, [getEditStatus, selectedIndices.length, yamlBlocked, yamlStatusMessages])
+  }, [getEditStatus, isWorkPersisted, selectedIndices.length, yamlBlocked, yamlStatusMessages])
 
   // Host-facing read (issue #133 review, MAJOR 3): flushes a pending
   // debounced YAML edit first, exactly like `readCurrentPayload` does for
@@ -489,6 +492,7 @@ export function App({ bootstrap, host }: AppProps) {
     renderPreview: host.renderPreview,
     readPayload: readCurrentPayload,
     ditherMode: canvas.previewDitherMode,
+    colorMode: canvas.colorMode,
     display: previewDisplayGeometry,
     targetId: activeTargetId ?? undefined,
     variables: previewVariables,
@@ -642,7 +646,7 @@ export function App({ bootstrap, host }: AppProps) {
             height: canvasSnapshot.height,
             rotation: canvasSnapshot.rotation,
           }),
-          render: Object.freeze({ dither: canvasSnapshot.previewDitherMode }),
+          render: Object.freeze({ dither: canvasSnapshot.previewDitherMode, colorMode: canvasSnapshot.colorMode }),
           // Ref-live like the rest (`getVariablesSnapshot`/`getElementsSnapshot`),
           // through the same builder the preview memo uses; `reportVariables`
           // freezes its result.
@@ -917,6 +921,8 @@ export function App({ bootstrap, host }: AppProps) {
       {elementAddNotice != null ? (
         <StatusBanner message={elementAddNotice} />
       ) : null}
+
+      {persistenceNotice != null ? <StatusBanner message={persistenceNotice} /> : null}
 
       {importNormalizationMessage != null ? (
         <StatusBanner

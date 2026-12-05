@@ -1,6 +1,6 @@
 import type { DrawElement, ServiceOptions } from '../core'
 import { isTagColorMode } from '../core/display/palette'
-import { db, ensureDbReady } from './db'
+import { db, ensureDbReady, type DesignerDatabase } from './db'
 import {
   SESSION_ROW_ID,
   type PersistedEditHistory,
@@ -184,9 +184,9 @@ export function parseSessionSnapshot(value: unknown): SessionSnapshot | null {
   }
 }
 
-export async function readSessionFromDb(): Promise<SessionSnapshot | null> {
-  await ensureDbReady()
-  const row = await db.session.get(SESSION_ROW_ID)
+export async function readSessionFromDb(database: DesignerDatabase = db): Promise<SessionSnapshot | null> {
+  await ensureDbReady(database)
+  const row = await database.session.get(SESSION_ROW_ID)
   if (!row) {
     return null
   }
@@ -201,12 +201,15 @@ export interface SessionWritePayload {
   editHistory?: PersistedEditHistory
 }
 
-export async function writeSessionToDb(payload: SessionWritePayload): Promise<void> {
-  await ensureDbReady()
+export async function writeSessionToDb(
+  payload: SessionWritePayload,
+  database: DesignerDatabase = db,
+): Promise<void> {
+  await ensureDbReady(database)
   const snapshot: SessionSnapshot = {
     id: SESSION_ROW_ID,
     ...payload,
     updatedAt: Date.now(),
   }
-  await db.session.put(snapshot)
+  await database.session.put(snapshot)
 }

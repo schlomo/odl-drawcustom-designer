@@ -124,6 +124,7 @@ function defaultDesignerStatus(): DesignerStatus {
     lastEditAt: null,
     payloadRevision: 0,
     selectedElementCount: 0,
+    persisted: false,
   })
 }
 
@@ -137,13 +138,6 @@ function defaultDesignerStatus(): DesignerStatus {
  * Internal: the public embedded API is {@link mount}.
  */
 export function mountDesigner(container: HTMLElement, host: DesignerHost): MountHandle {
-  // Resolve the first bootstrap *before* touching the container: a synchronous
-  // host throws on invalid YAML (`mount({ payload })` by contract), and that
-  // throw must leave the container exactly as the host handed it over —
-  // otherwise every failed attempt strands a shadow root, a wrapper and a
-  // React root the host can never reach to clean up.
-  const initialBootstrap = host.loadBootstrap()
-
   /**
    * Everything mounting has taken ownership of, in the order it was taken.
    * Unwound newest-first by exactly two exits: `destroy()`, and any synchronous
@@ -173,6 +167,23 @@ export function mountDesigner(container: HTMLElement, host: DesignerHost): Mount
       throw error
     }
   }
+
+  // The host's persistence store is the first thing mounting owns, so it is
+  // the last thing undone: its close runs after React's unmount has flushed
+  // the pending writes, and waits for them. A mount that fails anywhere below
+  // closes it too — the restore inside `loadBootstrap()` may already have
+  // opened a connection.
+  const persistence = host.persistence
+  if (persistence?.close) {
+    teardown.push(() => void persistence.close!())
+  }
+
+  // Resolve the first bootstrap *before* touching the container: a synchronous
+  // host throws on invalid YAML (`mount({ payload })` by contract), and that
+  // throw must leave the container exactly as the host handed it over —
+  // otherwise every failed attempt strands a shadow root, a wrapper and a
+  // React root the host can never reach to clean up.
+  const initialBootstrap = duringMount(() => host.loadBootstrap())
 
   // The host's asset tier goes live before the first frame is rendered (issue
   // #138): the initial payload's own fonts and images resolve through it, so a
@@ -472,9 +483,12 @@ export function mountDesigner(container: HTMLElement, host: DesignerHost): Mount
       // bootstrap load is still in flight for an async host): report the
       // latest queued `setPayload()` push if one exists — the drained queue
       // will apply it as the designer's payload the moment registration
-      // happens — otherwise the bootstrap payload, rather than throwing or
-      // returning nothing.
-      return serializeYamlPayload(pendingPayloadElements ?? bootstrap?.elements ?? [])
+      // happens — otherwise the bootstrap payload, or while an asynchronous
+      // bootstrap is still loading the document the host handed in, rather
+      // than throwing or returning nothing.
+      return serializeYamlPayload(
+        pendingPayloadElements ?? bootstrap?.elements ?? host.provisionalElements?.() ?? [],
+      )
     },
     getPngBlob() {
       assertMounted()

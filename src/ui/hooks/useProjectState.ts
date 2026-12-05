@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import {
   applyPlotPropertyUpdate,
   normalizeImportedPayload,
@@ -739,47 +739,114 @@ export function useProjectState(
     persistenceRef.current = host.persistence
   }, [host.persistence])
 
-  useEffect(() => {
-    if (!persistLocally) {
-      return
-    }
-    const timer = window.setTimeout(() => {
-      persistenceRef.current?.writeMocks({ states: mockStates, attributes: mockAttributes })
-    }, 250)
-    return () => {
+  // Whether a host-opted store is keeping the work right now, and its
+  // plain-language notice when it is not (`DesignerPersistence.notice`).
+  const persistenceNotice = useSyncExternalStore(
+    useCallback((listener: () => void) => host.persistence?.subscribe?.(listener) ?? (() => {}), [host.persistence]),
+    () => host.persistence?.notice?.() ?? null,
+  )
+
+  // A debounced write that has not fired yet is the newest work. An embedding
+  // host may destroy the mount at any moment (navigation), and a hidden page
+  // may never run another timer: flush, never drop.
+  type WriteChannel = 'mocks' | 'variables' | 'session'
+  const pendingWritesRef = useRef(new Map<WriteChannel, { write: () => void; timer: number }>())
+  // Writes handed to the store and not settled yet, and channels whose last
+  // write failed: the edit is kept only once neither holds anything.
+  const inFlightWritesRef = useRef(0)
+  const failedWritesRef = useRef(new Set<WriteChannel>())
+  const issueWrite = useCallback((channel: WriteChannel, write: () => Promise<unknown> | void) => {
+    const written = write()
+    if (!written) return
+    inFlightWritesRef.current += 1
+    void written
+      .then(
+        () => failedWritesRef.current.delete(channel),
+        (error: unknown) => {
+          failedWritesRef.current.add(channel)
+          console.error('Failed to keep the design in this browser', error)
+        },
+      )
+      .finally(() => {
+        inFlightWritesRef.current -= 1
+      })
+  }, [])
+  const flushPendingWrites = useCallback(() => {
+    const pending = pendingWritesRef.current
+    for (const { write, timer } of pending.values()) {
       window.clearTimeout(timer)
+      write()
     }
-  }, [persistLocally, mockStates, mockAttributes])
+    pending.clear()
+  }, [])
+  const scheduleWrite = useCallback(
+    (channel: WriteChannel, write: () => Promise<unknown> | void) => {
+      const pending = pendingWritesRef.current
+      const run = () => issueWrite(channel, write)
+      const timer = window.setTimeout(() => {
+        pending.delete(channel)
+        run()
+      }, 250)
+      pending.set(channel, { write: run, timer })
+      return () => window.clearTimeout(timer)
+    },
+    [issueWrite],
+  )
+  useEffect(() => flushPendingWrites, [flushPendingWrites])
+  useEffect(() => {
+    if (!persistLocally) return
+    const flushWhenHidden = () => {
+      if (document.visibilityState === 'hidden') flushPendingWrites()
+    }
+    document.addEventListener('visibilitychange', flushWhenHidden)
+    return () => document.removeEventListener('visibilitychange', flushWhenHidden)
+  }, [flushPendingWrites, persistLocally])
+
+  /**
+   * `DesignerStatus.persisted`: the store is keeping the work and every edit
+   * so far has been committed to it — nothing debounced, nothing in flight,
+   * no failed write. Read at call time (refs), like `getStatus()` itself.
+   */
+  const isWorkPersisted = useCallback(
+    () =>
+      persistenceRef.current != null &&
+      (persistenceRef.current.isActive?.() ?? true) &&
+      pendingWritesRef.current.size === 0 &&
+      inFlightWritesRef.current === 0 &&
+      failedWritesRef.current.size === 0,
+    [],
+  )
 
   useEffect(() => {
     if (!persistLocally) {
       return
     }
-    const timer = window.setTimeout(() => {
-      persistenceRef.current?.writeVariables(variables)
-    }, 250)
-    return () => {
-      window.clearTimeout(timer)
-    }
-  }, [persistLocally, variables])
+    return scheduleWrite('mocks', () =>
+      persistenceRef.current?.writeMocks({ states: mockStates, attributes: mockAttributes }),
+    )
+  }, [persistLocally, scheduleWrite, mockStates, mockAttributes])
 
   useEffect(() => {
     if (!persistLocally) {
       return
     }
-    const timer = window.setTimeout(() => {
+    return scheduleWrite('variables', () => persistenceRef.current?.writeVariables(variables))
+  }, [persistLocally, scheduleWrite, variables])
+
+  useEffect(() => {
+    if (!persistLocally) {
+      return
+    }
+    return scheduleWrite('session', () =>
       persistenceRef.current?.writeSession({
         name: sessionName,
         canvas,
         service,
         elements,
         editHistory: snapshotEditHistory(historyRef.current!),
-      })
-    }, 250)
-    return () => {
-      window.clearTimeout(timer)
-    }
-  }, [persistLocally, canvas, elements, historyUi, service, sessionName])
+      }),
+    )
+  }, [persistLocally, scheduleWrite, canvas, elements, historyUi, service, sessionName])
 
   /**
    * Apply one `setTargets()` push (issue #106, #121): everything a pushed
@@ -2162,6 +2229,9 @@ export function useProjectState(
   return {
     sessionName,
     setSessionName,
+    /** Why this mount's work is not being kept in the browser, or `null`. */
+    persistenceNotice,
+    isWorkPersisted,
     /**
      * What the imported payload had to have made explicit, or `null` — the
      * shell's one-time info notice (maintainer ruling: "we normalize y to 0

@@ -180,12 +180,12 @@ describe('host action context carries live display/render state (issue #105 WYSI
     mountRaw({ payload: PAYLOAD, actions: [SEND], onAction })
 
     fireEvent.click(actionButton('Send to display'))
-    expect(actionContextOf(onAction.mock.calls[0]).render).toEqual({ dither: 0 })
+    expect(actionContextOf(onAction.mock.calls[0]).render).toEqual({ dither: 0, colorMode: 'bwr' })
 
     clickDitherToggle()
     fireEvent.click(actionButton('Send to display'))
 
-    expect(actionContextOf(onAction.mock.calls[1]).render).toEqual({ dither: 2 })
+    expect(actionContextOf(onAction.mock.calls[1]).render).toEqual({ dither: 2, colorMode: 'bwr' })
   })
 
   it('matches exactly what renderPreview receives in the same state — one shape, not a fork', async () => {
@@ -230,7 +230,7 @@ describe('host action context carries live display/render state (issue #105 WYSI
       height: DEFAULT_SURFACE.height,
       rotation: 0,
     })
-    expect(first.render).toEqual({ dither: 0 })
+    expect(first.render).toEqual({ dither: 0, colorMode: 'bwr' })
 
     expect(Object.isFrozen(first)).toBe(true)
     expect(Object.isFrozen(first.display)).toBe(true)

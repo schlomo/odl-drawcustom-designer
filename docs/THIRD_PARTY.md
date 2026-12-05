@@ -7,6 +7,7 @@ This file supplements [`NOTICE`](../NOTICE) at the repository root. The **ODL/OE
 | Item | License | Copyright |
 |------|---------|-----------|
 | **odl-drawcustom-designer** (application source) | [Apache-2.0](../LICENSE) | Schlomo Schapiro (2026) |
+| Product logo `src/assets/logo.webp` and the Home Assistant brand images derived from it (`custom_components/odl_designer/brand/`) | [Apache-2.0](../LICENSE) | Schlomo Schapiro — maintainer-confirmed own artwork, 2026-12-05 |
 
 ## Vendored in this repository
 

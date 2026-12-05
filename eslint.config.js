@@ -48,7 +48,7 @@ const uiCoreBoundaryRule = {
 }
 
 export default defineConfig([
-  globalIgnores(['dist']),
+  globalIgnores(['dist', 'dist-ha', 'dist-ha-panel', '.cache', 'ha/.venv*']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [
