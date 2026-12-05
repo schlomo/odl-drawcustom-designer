@@ -1,9 +1,9 @@
-"""Fonts found by name obey the same policy as every other file.
+"""Fonts found by name are vetted on their symlink-resolved path.
 
 odl-renderer loads a bare font name from its `font_dirs` without asking the
 `allow_source` guard, so the companion resolves names itself and hands the
-renderer only vetted, symlink-resolved paths. The asset view checks the
-resolved file too, not a root that was itself resolved through a link.
+renderer only vetted paths. A font file must resolve into a (resolved) font
+directory or pass the general policy; the asset view applies the same rule.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ import shutil
 
 from homeassistant.core import HomeAssistant
 import odl_renderer
+from PIL import Image
 import pytest
 from pytest_homeassistant.typing import ClientSessionGenerator
 
@@ -65,18 +66,29 @@ async def test_symlinked_font_file_is_refused(
     assert (await _asset(client, "escaped")).status == 404
 
 
-async def test_symlinked_font_dir_is_refused(
+async def test_symlinked_font_dir_is_followed_for_fonts_only(
     hass: HomeAssistant,
     config_dir: Path,
     outside: Path,
     hass_client: ClientSessionGenerator,
 ) -> None:
-    """A www/fonts that is itself a link out of the allowlist hides nothing behind it."""
+    """A font directory is readable in its own right, wherever it resolves.
+
+    Stock follows it too: placing `www/fonts` is an administrator's choice in
+    the config directory. It grants fonts only -- an image behind the same
+    link is still judged by the allowlist.
+    """
+    Image.new("RGB", (4, 4), "red").save(outside / "pic.png")
     (config_dir / "www" / "fonts").symlink_to(outside, target_is_directory=True)
     client = await hass_client()
-    status, _ = await _render_text(client, "escaped")
-    assert status == 400
-    assert (await _asset(client, "escaped")).status == 404
+    status, image = await _render_text(client, "escaped")
+    assert status == 200, image
+    assert (await _asset(client, "escaped")).status == 200
+    response = await client.get(
+        "/api/odl_designer/asset",
+        params={"kind": "image", "name": "/local/fonts/pic.png"},
+    )
+    assert response.status == 404
 
 
 async def test_fonts_in_the_font_dirs_still_render_for_every_user(

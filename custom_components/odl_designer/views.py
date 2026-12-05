@@ -19,7 +19,7 @@ from PIL import Image as PILImage
 import voluptuous as vol
 
 from . import stock
-from .access import find_font, may_read_file
+from .access import find_font, font_dirs, may_read_file, may_read_font
 from .const import ASSET_URL, DOMAIN, RENDER_URL
 from .local_paths import expand_local_reference
 from .render import (
@@ -27,7 +27,6 @@ from .render import (
     RenderError,
     RenderJob,
     async_render_png,
-    font_search_dirs,
     virtual_config,
 )
 
@@ -122,9 +121,9 @@ def _read_font(
     hass: HomeAssistant, name: str, is_admin: bool
 ) -> tuple[bytes, str] | None:
     path = _resolve_font(
-        font_search_dirs(hass),
+        font_dirs(hass),
         name,
-        functools.partial(may_read_file, hass, is_admin=is_admin),
+        functools.partial(may_read_font, hass, is_admin=is_admin),
     )
     if path is None or path.suffix not in FONT_CONTENT_TYPES:
         return None
