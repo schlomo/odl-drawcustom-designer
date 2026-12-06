@@ -263,8 +263,8 @@ write, no property field holding a draft); the panel warns on `beforeunload`
 for edits while it is false. The shell writes a debounced (already
 committed) edit at once when the page becomes hidden, and leaves focus and
 property-field drafts alone then; the mount commits a focused property
-field's draft before it unmounts on `destroy()` (sidebar navigation fires no
-`beforeunload`), and never touches other focus such as the YAML editor. The
+field or variable rename, and flushes the YAML editor's pending parse, before
+it unmounts on `destroy()` (sidebar navigation fires no `beforeunload`). The
 storage layer's per-table write chains no longer stay rejected after one
 failed write, so a later write — on any database — still runs. The
 store's database connection is closed through the mount's one teardown list

@@ -1,4 +1,5 @@
 import { StrictMode } from 'react'
+import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import cssText from '../index.css?inline'
 import {
@@ -348,9 +349,15 @@ export function mountDesigner(container: HTMLElement, host: DesignerHost): Mount
 
   const root = duringMount(() => createRoot(target.element))
   teardown.push(() => root.unmount())
-  // Unwound newest-first, so this runs before the unmount: a focused
-  // property field's draft is committed while the shell can still keep it.
-  teardown.push(() => commitFocusedField(target.element))
+  // Unwound newest-first, so this runs before the unmount: a focused draft
+  // field's draft, and the YAML editor's pending parse — through the same
+  // flush `getPayload()` uses — are committed while the shell can still keep
+  // them; the unmount then flushes the pending store writes.
+  teardown.push(() => {
+    commitFocusedField(target.element)
+    const read = payloadSource
+    if (read) flushSync(() => void read())
+  })
   const renderApp = () => {
     if (!bootstrap) {
       return
