@@ -152,7 +152,7 @@ function parseDisplayChoice(value: unknown): SessionDisplayChoice | undefined {
     return undefined
   }
   const record = value as Record<string, unknown>
-  const { targetId, locked } = record
+  const { targetId, locked, rotation } = record
   if (typeof locked !== 'boolean') {
     return undefined
   }
@@ -162,7 +162,9 @@ function parseDisplayChoice(value: unknown): SessionDisplayChoice | undefined {
   if (typeof targetId !== 'string' || targetId === '') {
     return undefined
   }
-  return { targetId, locked }
+  return ROTATIONS.has(rotation as SessionCanvas['rotation'])
+    ? { targetId, locked, rotation: rotation as SessionCanvas['rotation'] }
+    : { targetId, locked }
 }
 
 export function parseSessionSnapshot(value: unknown): SessionSnapshot | null {

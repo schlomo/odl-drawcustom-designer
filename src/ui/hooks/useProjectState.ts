@@ -59,6 +59,7 @@ import type { DisplayConfig } from '../preferences/displayConfig'
 import type { MockEntityAttributes } from '../preferences/mockStates'
 import { isValidVariableName } from '../preferences/variables'
 import type { SessionDisplayChoice, StoredVariables } from '../../storage'
+import type { FieldDraftState } from '../lib/fieldDrafts'
 import { readSnapGridPrefs, writeSnapGridPrefs, type SnapGridPrefs } from '../preferences/snapGrid'
 import {
   readShowHiddenHintsPrefs,
@@ -186,16 +187,23 @@ function resolveActiveTargetId(
     : null
 }
 
+/** A kept choice of a display that is not on offer yet. */
+type PendingDisplayChoice = SessionDisplayChoice & { targetId: string }
+
 /**
  * Where the display starts, given the display choice a host-opted store kept
- * (`bootstrap.displayChoice`) and the targets on offer at mount.
+ * (`bootstrap.displayChoice`) and the targets on offer at mount (ADR-018,
+ * amendment 2026-12-06).
  *
- * A kept choice counts as the user's own (ADR-018), so no single-target push
- * adopts over it — but only once it can be honoured. A locked choice whose
- * target is not on offer starts exactly as a mount without one would, and
- * waits as `pendingChoice` for a push that offers it; the virtual display
- * needs no target and is always honoured. The kept canvas's rotation is the
- * user's, so a re-picked display is held that way round (issue #139).
+ * A kept choice counts as the user's own, so no single-target push adopts
+ * over it — once it is honoured. It is honoured by the **first** targets the
+ * mount sees: the mount option when it lists any, otherwise the first
+ * non-empty push (`pendingChoice`, applied in `applyHostTargets`). If those do
+ * not offer the kept display, this mount goes on exactly as if nothing were
+ * kept; no later push applies it. The virtual display needs no target and is
+ * honoured at once. A restored display resolves from its current declared
+ * spec, turned only by a rotation the user recorded for it — never by the
+ * kept canvas, which may be another display's (ADR-007).
  */
 interface InitialDisplay {
   canvas: CanvasConfig
@@ -203,8 +211,10 @@ interface InitialDisplay {
   locked: boolean
   selectedTarget: SelectedTarget | null
   userChose: boolean
+  /** The kept choice is the one in effect in this mount, so it follows the user's edits. */
+  choiceLive: boolean
   rotationOverridden: boolean
-  pendingChoice: SessionDisplayChoice | null
+  pendingChoice: PendingDisplayChoice | null
 }
 
 function heldDisplayCanvas(display: CanvasConfig, rotation: CanvasRotation): CanvasConfig {
@@ -217,45 +227,74 @@ function resolveInitialDisplay(
 ): InitialDisplay {
   const choice = bootstrap.displayChoice
   const asWithoutChoice: InitialDisplay = {
+    // With a kept choice the bootstrap canvas is the kept one (`overlay`); an
+    // adopted lone target decides the display config as it always does.
     canvas: choice && bootstrap.hostDisplay ? { ...bootstrap.hostDisplay } : bootstrap.canvas,
     hostDisplay: bootstrap.hostDisplay ?? null,
     locked: bootstrap.hostDisplay != null,
     selectedTarget: autoAdoptedHostTarget(targets),
     userChose: false,
+    choiceLive: false,
     rotationOverridden: false,
     pendingChoice: null,
   }
   if (!choice) {
     return asWithoutChoice
   }
-  const target = choice.targetId === null ? null : findHostTarget(targets, choice.targetId)
+  const { targetId } = choice
+  const target = targetId === null ? null : findHostTarget(targets, targetId)
   const targetDisplay = target
     ? displaySpecToCanvas(target.display, bootstrap.canvas.previewDitherMode)
     : null
+  // Not offered by targets the mount already has: wait for the first push,
+  // unless the mount option listed displays — those were the first targets.
+  const pendingChoice =
+    targetId !== null && !target && targets.length === 0 ? { ...choice, targetId } : null
   if (choice.locked) {
-    if (!target || !targetDisplay) {
-      return { ...asWithoutChoice, pendingChoice: choice }
+    if (!targetDisplay) {
+      return { ...asWithoutChoice, pendingChoice }
     }
-    const rotation = bootstrap.canvas.rotation
     return {
-      canvas: heldDisplayCanvas(targetDisplay, rotation),
+      canvas:
+        choice.rotation === undefined ? targetDisplay : heldDisplayCanvas(targetDisplay, choice.rotation),
       hostDisplay: targetDisplay,
       locked: true,
       selectedTarget: target,
       userChose: true,
-      rotationOverridden: rotation !== targetDisplay.rotation,
+      choiceLive: true,
+      rotationOverridden: choice.rotation !== undefined,
       pendingChoice: null,
     }
   }
   return {
     canvas: bootstrap.canvas,
-    hostDisplay: targetDisplay ?? (choice.targetId === null ? asWithoutChoice.hostDisplay : null),
+    hostDisplay: targetDisplay ?? (targetId === null ? asWithoutChoice.hostDisplay : null),
     locked: false,
-    selectedTarget: target ?? (choice.targetId === null ? asWithoutChoice.selectedTarget : null),
+    selectedTarget: target ?? (targetId === null ? asWithoutChoice.selectedTarget : null),
     userChose: true,
-    rotationOverridden: false,
-    pendingChoice: target ? null : choice,
+    choiceLive: targetId === null || target != null,
+    rotationOverridden: target != null && choice.rotation !== undefined,
+    pendingChoice,
   }
+}
+
+/**
+ * What the store keeps of the user's display choice. A choice in effect in
+ * this mount is derived afresh — with the rotation only while the user has
+ * turned that target since picking it; a kept choice this mount never applied
+ * is kept as it was.
+ */
+function keptDisplayChoice(
+  choice: SessionDisplayChoice,
+  live: boolean,
+  rotationOverridden: boolean,
+  rotation: CanvasRotation,
+): SessionDisplayChoice {
+  if (!live) {
+    return choice
+  }
+  const { targetId, locked } = choice
+  return targetId !== null && rotationOverridden ? { targetId, locked, rotation } : { targetId, locked }
 }
 
 /**
@@ -511,10 +550,15 @@ export function useProjectState(
     bootstrap.displayChoice ?? null,
   )
   const pendingDisplayChoiceRef = useRef(initialDisplay.pendingChoice)
-  // The rotation kept with the choice, for re-applying it after the mount.
-  const keptRotationRef = useRef(bootstrap.canvas.rotation)
+  const displayChoiceLiveRef = useRef(initialDisplay.choiceLive)
+  // Any display edit of the user's comes before a kept choice not applied yet:
+  // the first targets push must not move a display the user is working on.
+  const dropPendingDisplayChoice = useCallback(() => {
+    pendingDisplayChoiceRef.current = null
+  }, [])
   const recordDisplayChoice = useCallback((choice: SessionDisplayChoice) => {
     userChoseDisplayRef.current = true
+    displayChoiceLiveRef.current = true
     pendingDisplayChoiceRef.current = null
     setDisplayChoice((current) =>
       current?.targetId === choice.targetId && current.locked === choice.locked ? current : choice,
@@ -630,11 +674,10 @@ export function useProjectState(
       )
       // Adopting is a fresh rotation baseline (maintainer ruling 2026-08-16):
       // whatever the user did to rotation before this no longer counts as
-      // "since the pick". Re-applying a kept pick is the one exception: the
-      // rotation kept with it is the user's, held the way they left it.
-      const held = heldRotation !== undefined && heldRotation !== next.rotation
-      rotationOverriddenSincePickRef.current = held
-      commitCanvas(held ? heldDisplayCanvas(next, heldRotation) : next)
+      // "since the pick". Re-applying a kept pick is the one exception: a
+      // rotation the user recorded for this very target is held.
+      rotationOverriddenSincePickRef.current = heldRotation !== undefined
+      commitCanvas(heldRotation === undefined ? next : heldDisplayCanvas(next, heldRotation))
       hostDisplayRef.current = next
       setHostDisplay(next)
       displayLockedRef.current = true
@@ -873,13 +916,22 @@ export function useProjectState(
       })
   }, [])
   // Property fields holding uncommitted drafts (`FieldDraftContext`).
-  const fieldDraftsRef = useRef(new Set<object>())
-  const reportFieldDraft = useCallback((token: object, dirty: boolean) => {
-    if (dirty) {
-      fieldDraftsRef.current.add(token)
-      lastEditAtRef.current = Date.now()
-    } else {
-      fieldDraftsRef.current.delete(token)
+  // Each dirty draft remembers `lastEditAt` from before it, so abandoning it
+  // takes its stamp back — as `cancelEditCoalesce` does for a gesture — unless
+  // another edit has stamped since.
+  const fieldDraftsRef = useRef(new Map<object, { before: number | null; stamped: number }>())
+  const reportFieldDraft = useCallback((token: object, state: FieldDraftState) => {
+    const drafts = fieldDraftsRef.current
+    const entry = drafts.get(token)
+    if (state === 'dirty') {
+      const stamped = Date.now()
+      drafts.set(token, { before: entry ? entry.before : lastEditAtRef.current, stamped })
+      lastEditAtRef.current = stamped
+      return
+    }
+    drafts.delete(token)
+    if (state === 'discarded' && entry && lastEditAtRef.current === entry.stamped) {
+      lastEditAtRef.current = entry.before
     }
   }, [])
   const flushPendingWrites = useCallback(() => {
@@ -948,7 +1000,16 @@ export function useProjectState(
         service,
         elements,
         editHistory: snapshotEditHistory(historyRef.current!),
-        ...(displayChoice ? { displayChoice } : {}),
+        ...(displayChoice
+          ? {
+              displayChoice: keptDisplayChoice(
+                displayChoice,
+                displayChoiceLiveRef.current,
+                rotationOverriddenSincePickRef.current,
+                canvas.rotation,
+              ),
+            }
+          : {}),
       }),
     )
   }, [persistLocally, scheduleWrite, canvas, displayChoice, elements, historyUi, service, sessionName])
@@ -967,16 +1028,18 @@ export function useProjectState(
       // shape as `applyStates`/`applyActions` below.
       commitHostTargets(targets)
 
-      // A kept display choice (`MountOptions.persistence`) is re-applied the
-      // first time a push offers its target — as the user's own choice, which
-      // is what it was. Never before: an absent target is never selected.
-      const pending = pendingDisplayChoiceRef.current
-      const kept = pending?.targetId ? findHostTarget(targets, pending.targetId) : null
+      // A kept display choice (`MountOptions.persistence`) is settled by the
+      // first non-empty push and by no other (`resolveInitialDisplay`): applied
+      // as the user's own choice when it offers the kept display, dropped for
+      // this mount when it does not.
+      const pending = targets.length > 0 ? pendingDisplayChoiceRef.current : null
+      pendingDisplayChoiceRef.current = targets.length > 0 ? null : pendingDisplayChoiceRef.current
+      const kept = pending ? findHostTarget(targets, pending.targetId) : null
       if (pending && kept) {
-        pendingDisplayChoiceRef.current = null
         userChoseDisplayRef.current = true
+        displayChoiceLiveRef.current = true
         if (pending.locked) {
-          adoptDisplayTarget(kept, keptRotationRef.current)
+          adoptDisplayTarget(kept, pending.rotation)
         } else {
           // The virtual display: the canvas stays the user's, and locking
           // returns to the kept target.
@@ -984,6 +1047,7 @@ export function useProjectState(
           hostDisplayRef.current = display
           setHostDisplay(display)
           commitSelectedTarget({ id: kept.id, label: kept.label, display: kept.display })
+          rotationOverriddenSincePickRef.current = pending.rotation !== undefined
         }
         return
       }
@@ -1486,9 +1550,10 @@ export function useProjectState(
 
   const setColorMode = useCallback(
     (colorMode: TagColorMode) => {
+      dropPendingDisplayChoice()
       commitCanvas((current) => ({ ...current, colorMode }))
     },
-    [commitCanvas],
+    [commitCanvas, dropPendingDisplayChoice],
   )
 
   /**
@@ -1501,9 +1566,10 @@ export function useProjectState(
    */
   const setCanvasSize = useCallback(
     (width: number, height: number) => {
+      dropPendingDisplayChoice()
       commitCanvas((current) => ({ ...current, width, height }))
     },
-    [commitCanvas],
+    [commitCanvas, dropPendingDisplayChoice],
   )
 
   const setRotation = useCallback(
@@ -1514,6 +1580,7 @@ export function useProjectState(
       // rotation as touched since the last pick, so a later re-apply of that
       // target's display spec preserves it instead of overwriting it.
       rotationOverriddenSincePickRef.current = true
+      dropPendingDisplayChoice()
       // Choosing an orientation re-orients the logical drawing surface itself
       // (issue #139) — the canvas is always presented upright, so a quarter
       // turn is a W/H swap and nothing else.
@@ -1523,7 +1590,7 @@ export function useProjectState(
         rotation,
       }))
     },
-    [commitCanvas],
+    [commitCanvas, dropPendingDisplayChoice],
   )
 
   const setMockState = useCallback((entityId: string, value: string) => {

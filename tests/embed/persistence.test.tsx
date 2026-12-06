@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { act } from 'react'
-import { fireEvent, waitFor } from '@testing-library/react'
+import { fireEvent, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '../../src/embed'
 import type { MountHandle } from '../../src/embed'
@@ -355,25 +355,122 @@ describe('MountOptions.persistence: a property-field edit in progress', () => {
     return draft
   }
 
-  it('counts a template draft still in its field as unsaved work, and stores it when the page is hidden', async () => {
-    const key = freshKey()
-    const handle = mountDesigner({ payload: FIRST, persistence: { key } })
-    await rendered()
-    await waitFor(() => expect(handle.getStatus().persisted).toBe(true))
-    typeTemplateDraft('{{ 7 }}')
-    expect(handle.getStatus().persisted).toBe(false)
-    expect(handle.getStatus().lastEditAt).not.toBeNull()
+  function hidePage(): void {
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
     try {
       act(() => {
         document.dispatchEvent(new Event('visibilitychange'))
       })
-      await new Promise((resolve) => setTimeout(resolve, 60))
-      const kept = await readSessionFromDb(new DesignerDatabase(persistenceDatabaseName(key)))
-      expect(JSON.stringify(kept?.elements)).toContain('{{ 7 }}')
     } finally {
       visibility.mockRestore()
     }
+  }
+
+  it('counts a template draft still in its field as unsaved work, and leaves it alone when the page is hidden', async () => {
+    const key = freshKey()
+    const handle = mountDesigner({ payload: FIRST, persistence: { key } })
+    await rendered()
+    await waitFor(() => expect(handle.getStatus().persisted).toBe(true))
+    const draft = typeTemplateDraft('{{ 7 }}')
+    draft.setSelectionRange(3, 4)
+    expect(handle.getStatus().persisted).toBe(false)
+    expect(handle.getStatus().lastEditAt).not.toBeNull()
+
+    hidePage()
+    await new Promise((resolve) => setTimeout(resolve, 60))
+
+    // Tabbing away is not leaving: focus, caret and draft stay as they were,
+    // and the draft still counts as unsaved (the unload guard covers a close).
+    expect(container.shadowRoot!.activeElement).toBe(draft)
+    expect([draft.selectionStart, draft.selectionEnd]).toEqual([3, 4])
+    expect(draft.value).toBe('{{ 7 }}')
+    expect(handle.getStatus().persisted).toBe(false)
+    const kept = await readSessionFromDb(new DesignerDatabase(persistenceDatabaseName(key)))
+    expect(JSON.stringify(kept?.elements ?? [])).not.toContain('{{ 7 }}')
+  })
+
+  function focusYamlEditor(): HTMLElement {
+    const editor = container.shadowRoot!.querySelector<HTMLElement>('.cm-content')
+    if (!editor) throw new Error('YAML editor not found')
+    act(() => {
+      editor.focus()
+    })
+    expect(container.shadowRoot!.activeElement).toBe(editor)
+    return editor
+  }
+
+  it('leaves the YAML editor focused when the page is hidden', async () => {
+    const handle = mountDesigner({ payload: FIRST, persistence: { key: freshKey() } })
+    await rendered()
+    await waitFor(() => expect(handle.getStatus().persisted).toBe(true))
+    const editor = focusYamlEditor()
+    const blurred = vi.fn()
+    editor.addEventListener('blur', blurred)
+    hidePage()
+    expect(blurred).not.toHaveBeenCalled()
+    expect(container.shadowRoot!.activeElement).toBe(editor)
+  })
+
+  it('never blurs the YAML editor when the mount is destroyed', async () => {
+    const handle = mountDesigner({ payload: FIRST, persistence: { key: freshKey() } })
+    await rendered()
+    const editor = focusYamlEditor()
+    const blurred = vi.fn()
+    editor.addEventListener('blur', blurred)
+    destroy(handle)
+    expect(blurred).not.toHaveBeenCalled()
+  })
+
+  it('does not count opening the template editor without typing as an edit', async () => {
+    const handle = mountDesigner({ payload: FIRST, persistence: { key: freshKey() } })
+    await rendered()
+    await waitFor(() => expect(handle.getStatus().persisted).toBe(true))
+    const row = container.shadowRoot!.querySelector<HTMLElement>('[data-testid="element-list-row"]')!
+    act(() => {
+      fireEvent.click(row)
+    })
+    const x = container.shadowRoot!.querySelector<HTMLInputElement>('[data-testid="property-input-x"]')!
+    act(() => {
+      x.focus()
+      fireEvent.focus(x)
+      fireEvent.keyDown(x, { key: '{' })
+    })
+    expect(container.shadowRoot!.querySelector('textarea[placeholder*="| float"]')).not.toBeNull()
+    expect(handle.getStatus().lastEditAt).toBeNull()
+    expect(handle.getStatus().persisted).toBe(true)
+  })
+
+  it('takes back the unsaved mark when a template draft is abandoned', async () => {
+    const polygon = ['- type: polygon', '  points: [[0, 0], [10, 0], [10, 10]]', ''].join('\n')
+    const handle = mountDesigner({ payload: polygon, persistence: { key: freshKey() } })
+    await rendered()
+    await waitFor(() => expect(handle.getStatus().persisted).toBe(true))
+    const before = handle.getPayload()
+    const row = container.shadowRoot!.querySelector<HTMLElement>('[data-testid="element-list-row"]')!
+    act(() => {
+      fireEvent.click(row)
+    })
+    const points = Array.from(container.shadowRoot!.querySelectorAll('textarea')).find((area) =>
+      area.value.includes('10'),
+    )!
+    act(() => {
+      fireEvent.change(points, { target: { value: '{{ ' } })
+    })
+    const draft = Array.from(container.shadowRoot!.querySelectorAll('textarea')).find((area) =>
+      area.value.startsWith('{{'),
+    )!
+    act(() => {
+      fireEvent.change(draft, { target: { value: '{{ 1 }}' } })
+    })
+    expect(handle.getStatus().lastEditAt).not.toBeNull()
+    expect(handle.getStatus().persisted).toBe(false)
+
+    const back = within(container.shadowRoot as unknown as HTMLElement).getByRole('button', { name: /back to json/i })
+    act(() => {
+      fireEvent.click(back)
+    })
+    expect(handle.getStatus().lastEditAt).toBeNull()
+    expect(handle.getPayload()).toBe(before)
   })
 
   it('stores a template draft when the mount is destroyed', async () => {

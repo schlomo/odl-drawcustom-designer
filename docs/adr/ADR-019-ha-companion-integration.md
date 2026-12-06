@@ -238,8 +238,9 @@ shared variables live in their own IndexedDB database,
 `odl-drawcustom-designer-mount-home-assistant-panel`, never the standalone
 designer's. Simulator values are not kept while a host pushes states (they
 are the host's). The user's display choice is kept with the work and
-restored as the user's own once the panel's `setTargets()` push offers it
-again (ADR-018 amendment 2026-12-06) — no new embed surface: no initial
+restored as the user's own when the panel's first non-empty `setTargets()`
+push (its subscription's first list) offers it; a later list never applies it
+(ADR-018 amendment 2026-12-06). No new embed surface: no initial
 selected-target option and no `selectTarget()` method, which would have been
 a second display channel. Pending writes flush on
 `destroy()`, and the panel destroys its mount on `pagehide` so a reload
@@ -259,9 +260,11 @@ The keyed store (`src/embed/mountStore.ts`) fails visibly, never silently:
 `DesignerStatus.persisted` tells the host whether every edit has been
 committed to the store (nothing debounced, nothing in flight, no failed
 write, no property field holding a draft); the panel warns on `beforeunload`
-for edits while it is false. The shell also commits a focused property field
-and writes a debounced edit at once when the page becomes hidden, and the
-mount commits the focused field before it unmounts on `destroy()`. The
+for edits while it is false. The shell writes a debounced (already
+committed) edit at once when the page becomes hidden, and leaves focus and
+property-field drafts alone then; the mount commits a focused property
+field's draft before it unmounts on `destroy()` (sidebar navigation fires no
+`beforeunload`), and never touches other focus such as the YAML editor. The
 storage layer's per-table write chains no longer stay rejected after one
 failed write, so a later write — on any database — still runs. The
 store's database connection is closed through the mount's one teardown list

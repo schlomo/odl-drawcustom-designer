@@ -6,6 +6,7 @@ import { mount } from '../../src/embed'
 import type { HostTarget, MountHandle } from '../../src/embed'
 import { DesignerDatabase, readSessionFromDb } from '../../src/storage'
 import { persistenceDatabaseName } from '../../src/embed/embeddedHost'
+import { mountStandaloneApp } from '../../src/embed/standalone'
 
 // Full-designer mounts under parallel load exceed vitest's 5s default on
 // 2-core CI runners — the documented gotcha, not a slow test.
@@ -59,6 +60,13 @@ const OFFICE: HostTarget = {
   display: { renderWidth: 400, renderHeight: 300, colorScheme: 0x00 },
 }
 
+/** Mounted at 90°: its declared rotation must never leak onto another display. */
+const HALLWAY: HostTarget = {
+  id: 'display.hallway',
+  label: 'Hallway',
+  display: { pixelWidth: 800, pixelHeight: 480, rotationDegrees: 90, colorScheme: 0x01 },
+}
+
 let container: HTMLElement
 const handles: MountHandle[] = []
 let keySerial = 0
@@ -110,6 +118,15 @@ function resolution(): HTMLElement {
   return designer().getByLabelText('Resolution')
 }
 
+function activeRotation(): string | null {
+  const buttons = designer().getAllByRole('button', { name: /^\d+°$/ })
+  return buttons.find((button) => button.getAttribute('aria-pressed') === 'true')?.textContent ?? null
+}
+
+function lockButton(): HTMLElement | null {
+  return designer().queryByRole('button', { name: /lock display config/i })
+}
+
 function locked(): boolean {
   return designer().queryByRole('button', { name: 'Unlock display config' }) != null
 }
@@ -154,7 +171,7 @@ beforeEach(() => {
 })
 
 describe('MountOptions.persistence: the display the user picked', () => {
-  it('is picked again when the first targets offer it', async () => {
+  it('is picked again when the mount-option targets offer it, reported once', async () => {
     const key = freshKey()
     await leaveAfter(key, { targets: [KITCHEN, OFFICE] }, () => selectDisplay('Office display'))
 
@@ -164,21 +181,22 @@ describe('MountOptions.persistence: the display the user picked', () => {
     expect(pickedLabel()).toBe('Office display')
     expect(locked()).toBe(true)
     expect(resolution()).toHaveTextContent(/400\s*×\s*300/)
-    expect(onTargetSelected).toHaveBeenLastCalledWith('display.office')
+    expect(onTargetSelected.mock.calls).toEqual([['display.office']])
   })
 
-  it('is picked again when the targets arrive after the mount', async () => {
+  it('is picked again by the first targets push after the mount, reported once', async () => {
     const key = freshKey()
     await leaveAfter(key, { targets: [KITCHEN, OFFICE] }, () => selectDisplay('Office display'))
 
     const onTargetSelected = vi.fn()
     const second = await comeBack(key, { onTargetSelected })
+    act(() => second.setTargets([]))
     act(() => second.setTargets([KITCHEN, OFFICE]))
 
     expect(pickedLabel()).toBe('Office display')
     expect(locked()).toBe(true)
     expect(resolution()).toHaveTextContent(/400\s*×\s*300/)
-    expect(onTargetSelected).toHaveBeenLastCalledWith('display.office')
+    expect(onTargetSelected.mock.calls).toEqual([['display.office']])
   })
 
   it('counts as the user’s choice: a later single-target push does not adopt over it', async () => {
@@ -193,32 +211,45 @@ describe('MountOptions.persistence: the display the user picked', () => {
     expect(designer().getByText(/Display no longer available/i)).toBeInTheDocument()
   })
 
-  it('is never picked while absent: the designer starts as it does today and picks it once it appears', async () => {
+  it('is only applied by the first targets: offered later in the mount it moves nothing, the next mount restores it', async () => {
     const key = freshKey()
     await leaveAfter(key, { targets: [KITCHEN, OFFICE] }, () => selectDisplay('Office display'))
 
     const second = await comeBack(key, { targets: [KITCHEN] })
-    // A lone Kitchen is adopted exactly as without a remembered pick.
+    // A lone Kitchen is adopted exactly as without a kept choice.
     expect(pickedLabel()).toBe('Kitchen tag')
     expect(locked()).toBe(true)
-    expect(resolution()).toHaveTextContent(/296\s*×\s*128/)
-
     act(() => second.setTargets([KITCHEN, OFFICE]))
+    expect(pickedLabel()).toBe('Kitchen tag')
+    expect(resolution()).toHaveTextContent(/296\s*×\s*128/)
+    destroy(second)
+
+    await comeBack(key, { targets: [KITCHEN, OFFICE] })
     expect(pickedLabel()).toBe('Office display')
-    expect(resolution()).toHaveTextContent(/400\s*×\s*300/)
   })
 
-  it('is forgotten once the user picks something else while it is absent', async () => {
+  it('is not applied by a later push when the first push lacked it', async () => {
     const key = freshKey()
     await leaveAfter(key, { targets: [KITCHEN, OFFICE] }, () => selectDisplay('Office display'))
 
     const second = await comeBack(key)
     act(() => second.setTargets([KITCHEN, { ...OFFICE, id: 'display.other', label: 'Other' }]))
-    selectDisplay('Kitchen tag')
     act(() => second.setTargets([KITCHEN, OFFICE]))
 
-    expect(pickedLabel()).toBe('Kitchen tag')
-    expect(resolution()).toHaveTextContent(/296\s*×\s*128/)
+    expect(pickedLabel()).toBe('Virtual display')
+    expect(locked()).toBe(false)
+  })
+
+  it('is not applied once the user has changed the display before the first push', async () => {
+    const key = freshKey()
+    await leaveAfter(key, { targets: [KITCHEN, OFFICE] }, () => selectDisplay('Office display'))
+
+    const second = await comeBack(key)
+    fireEvent.click(designer().getByRole('button', { name: '90°' }))
+    act(() => second.setTargets([KITCHEN, OFFICE]))
+
+    expect(pickedLabel()).toBe('Virtual display')
+    expect(activeRotation()).toBe('90°')
   })
 
   it('keeps the virtual display: a lone pushed target is not adopted over it', async () => {
@@ -234,6 +265,22 @@ describe('MountOptions.persistence: the display the user picked', () => {
     expect(locked()).toBe(false)
   })
 
+  it('keeps the virtual display when its remembered display is not offered, and offers no lock onto another', async () => {
+    const key = freshKey()
+    await leaveAfter(key, { targets: [KITCHEN, OFFICE] }, () => {
+      selectDisplay('Office display')
+      fireEvent.click(designer().getByRole('button', { name: 'Unlock display config' }))
+    })
+
+    const second = await comeBack(key, { targets: [HALLWAY] })
+    expect(pickedLabel()).toBe('Virtual display')
+    expect(lockButton()).toBeNull()
+
+    act(() => second.setTargets([HALLWAY, OFFICE]))
+    expect(pickedLabel()).toBe('Virtual display')
+    expect(lockButton()).toBeNull()
+  })
+
   it('keeps an unlocked display config unlocked, and locking returns to the picked display', async () => {
     const key = freshKey()
     await leaveAfter(key, { targets: [KITCHEN, OFFICE] }, () => {
@@ -244,7 +291,7 @@ describe('MountOptions.persistence: the display the user picked', () => {
 
     await comeBack(key, { targets: [KITCHEN, OFFICE] })
     expect(locked()).toBe(false)
-    expect(designer().getByRole('button', { name: '90°' })).toHaveAttribute('aria-pressed', 'true')
+    expect(activeRotation()).toBe('90°')
 
     fireEvent.click(designer().getByRole('button', { name: 'Lock display config' }))
     expect(pickedLabel()).toBe('Office display')
@@ -271,5 +318,72 @@ describe('MountOptions.persistence: the display the user picked', () => {
     await waitFor(async () => expect(await readSessionFromDb(database)).not.toBeNull())
     expect(await readSessionFromDb(database)).not.toHaveProperty('displayChoice')
     database.close()
+  })
+})
+
+describe('the standalone designer', () => {
+  it('keeps its session without any display choice', async () => {
+    const handle = mountStandaloneApp(container)
+    handles.push(handle)
+    await waitFor(() => {
+      expect(container.querySelector('[data-testid="element-list-row"]')).not.toBeNull()
+    })
+    act(() => handle.setPayload(PAYLOAD.replace('hello', 'standalone')))
+    destroy(handle)
+    await waitFor(async () => expect(JSON.stringify((await readSessionFromDb())?.elements)).toContain('standalone'))
+    expect(await readSessionFromDb()).not.toHaveProperty('displayChoice')
+  })
+})
+
+describe('MountOptions.persistence: rotation of a kept display', () => {
+  it('never brings a kept display back with the rotation of a display adopted meanwhile', async () => {
+    const key = freshKey()
+    await leaveAfter(key, { targets: [OFFICE, HALLWAY] }, () => selectDisplay('Office display'))
+
+    // Office is not offered: the lone Hallway is adopted at its own 90°.
+    const second = await comeBack(key)
+    act(() => second.setTargets([HALLWAY]))
+    expect(activeRotation()).toBe('90°')
+    destroy(second)
+
+    await comeBack(key, { targets: [OFFICE, HALLWAY] })
+    expect(pickedLabel()).toBe('Office display')
+    expect(activeRotation()).toBe('0°')
+    expect(resolution()).toHaveTextContent(/400\s*×\s*300/)
+  })
+
+  it('follows a rotation the host declares since, when the user never turned it', async () => {
+    const key = freshKey()
+    await leaveAfter(key, { targets: [KITCHEN, OFFICE] }, () => selectDisplay('Office display'))
+
+    const turned: HostTarget = { ...OFFICE, display: { ...OFFICE.display, rotationDegrees: 90 } }
+    await comeBack(key, { targets: [KITCHEN, turned] })
+    expect(pickedLabel()).toBe('Office display')
+    expect(activeRotation()).toBe('90°')
+  })
+
+  it('keeps the rotation the user chose for the kept display', async () => {
+    const key = freshKey()
+    await leaveAfter(key, { targets: [KITCHEN, OFFICE] }, () => {
+      selectDisplay('Office display')
+      fireEvent.click(designer().getByRole('button', { name: '180°' }))
+    })
+
+    await comeBack(key, { targets: [KITCHEN, OFFICE] })
+    expect(pickedLabel()).toBe('Office display')
+    expect(locked()).toBe(true)
+    expect(activeRotation()).toBe('180°')
+  })
+
+  it('never applies a rotation kept for one display to another', async () => {
+    const key = freshKey()
+    await leaveAfter(key, { targets: [OFFICE, HALLWAY] }, () => {
+      selectDisplay('Office display')
+      fireEvent.click(designer().getByRole('button', { name: '180°' }))
+    })
+
+    await comeBack(key, { targets: [HALLWAY] })
+    expect(pickedLabel()).toBe('Hallway')
+    expect(activeRotation()).toBe('90°')
   })
 })
