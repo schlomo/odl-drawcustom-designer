@@ -16,7 +16,7 @@ import { StatusBanner } from './components/StatusBanner'
 import { YamlPanel } from './components/YamlPanel'
 import { remapSelectedIndex } from './editor/yamlElementsSync'
 import { collectKnownFontKeys } from './lib/known-font-keys'
-import { commitFocusedField, FieldDraftContext } from './lib/fieldDrafts'
+import { FieldDraftContext } from './lib/fieldDrafts'
 import { copyTextToClipboard } from './lib/export-download'
 import {
   CLEAR_ALL_INVALID_CONFIRM_MESSAGE,
@@ -235,14 +235,14 @@ export function App({ bootstrap, host }: AppProps) {
     elementsRef.current = elements
   }, [elements])
 
-  // A hidden page may never run another timer, or come back at all: commit
-  // what the focused field holds, then write the work away at once.
-  const appRootRef = useRef<HTMLDivElement>(null)
+  // A hidden page may never run another timer, or come back at all: write
+  // the committed work away at once. Focus and a field's draft are left
+  // alone — tabbing away is not leaving, and a draft already counts as
+  // unsaved work for the unload guard.
   useEffect(() => {
     if (!persistLocally) return
     const keepWhenHidden = () => {
       if (document.visibilityState !== 'hidden') return
-      commitFocusedField(appRootRef.current)
       flushPendingWrites()
     }
     document.addEventListener('visibilitychange', keepWhenHidden)
@@ -874,7 +874,7 @@ export function App({ bootstrap, host }: AppProps) {
 
   return (
     <FieldDraftContext.Provider value={reportFieldDraft}>
-    <div ref={appRootRef} className={host.fill === 'viewport' ? shell.app : shell.appEmbedded}>
+    <div className={host.fill === 'viewport' ? shell.app : shell.appEmbedded}>
       <header className={shell.header}>
         <div ref={headerRowRef} className="flex items-center gap-4">
           <div ref={headerBrandRef} className="flex shrink-0 items-center gap-2.5">

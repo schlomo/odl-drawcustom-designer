@@ -133,8 +133,10 @@ the same zip a release attaches, versioned `0.0.0` for a local build.)
   reload, or close the tab: the design and the shared variables (states
   are Home Assistant's own, never simulated) (browser storage `odl-drawcustom-designer-mount-home-assistant-panel`,
   separate from the standalone designer's), and so is the display you
-  picked: it is picked again as soon as Home Assistant lists it. Another
-  browser or device starts empty.
+  picked: it is picked again if it is in the first display list Home
+  Assistant sends when the page opens; otherwise the page starts as if
+  nothing was picked and keeps your pick for a later visit. Another browser
+  or device starts empty.
   If the browser cannot keep it, the panel says so instead of losing it
   quietly: "This browser does not keep the designer's work" (no IndexedDB,
   e.g. some private windows), "Your saved work could not be loaded" (the

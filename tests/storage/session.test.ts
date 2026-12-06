@@ -102,6 +102,14 @@ describe('session storage adapter', () => {
     expect(
       parseSessionSnapshot({ ...base, displayChoice: { targetId: null, locked: false } })?.displayChoice,
     ).toEqual({ targetId: null, locked: false })
+    expect(
+      parseSessionSnapshot({ ...base, displayChoice: { targetId: 'display.office', locked: true, rotation: 180 } })
+        ?.displayChoice,
+    ).toEqual({ targetId: 'display.office', locked: true, rotation: 180 })
+    expect(
+      parseSessionSnapshot({ ...base, displayChoice: { targetId: 'display.office', locked: true, rotation: 45 } })
+        ?.displayChoice,
+    ).toEqual({ targetId: 'display.office', locked: true })
     for (const malformed of [{ targetId: 7, locked: true }, { targetId: 'x' }, { targetId: '', locked: true }, 'x']) {
       const parsed = parseSessionSnapshot({ ...base, displayChoice: malformed })
       expect(parsed?.name).toBe('Ok')
