@@ -193,3 +193,22 @@ see [\`docs/THIRD_PARTY.md\`](${DOCS_THIRD_PARTY_URL}).
 ${rows}
 `
 }
+
+/**
+ * Third-party license inventory (issue #103) — the transitive closure of
+ * package.json's direct "dependencies", traversed through
+ * `package-lock.json`'s locked graph (production deps only, issue #113
+ * review finding: a direct-deps-only list missed packages like
+ * crelt/style-mod/w3c-keyname that @codemirror/view itself pulls in). That
+ * full closure is the exact set vite.lib.config.ts bundles into the single
+ * ESM. NOT a heavyweight scanner; fails loudly if any bundled package is
+ * missing a license field.
+ */
+export function buildThirdPartyMarkdown(repoRoot: string): string {
+  const repoPackageJson = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')) as {
+    dependencies?: Record<string, string>
+  }
+  const packageLock = JSON.parse(readFileSync(join(repoRoot, 'package-lock.json'), 'utf8')) as PackageLockFile
+  const resolvedPaths = resolveTransitiveRuntimeDependencyPaths(packageLock, bundledDependencyNames(repoPackageJson))
+  return generateThirdPartyMarkdown(collectBundledDependencyInfo(resolvedPaths, repoRoot))
+}

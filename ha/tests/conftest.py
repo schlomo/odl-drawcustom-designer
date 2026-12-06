@@ -43,13 +43,13 @@ def _assert_assembly_current() -> None:
         if (
             source.is_dir()
             or "__pycache__" in source.parts
-            or source.name == "manifest.json"
+            or source.name in ("manifest.json", ".DS_Store")
         ):
             continue
         copy = ASSEMBLED / source.relative_to(SOURCE)
         if not copy.is_file() or copy.read_bytes() != source.read_bytes():
             pytest.exit(
-                f"{copy} is stale against {source}: run `npm run assemble:ha`",
+                f"{copy} is stale against {source}: run `npm run build:ha`",
                 returncode=2,
             )
 

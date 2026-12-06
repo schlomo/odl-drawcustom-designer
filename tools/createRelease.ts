@@ -3,19 +3,16 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { writeGithubStepSummary } from './npmPublish.ts'
+import { INTEGRATION_SOURCE, OUTPUT_ROOT as HA_OUTPUT_ROOT } from './assembleHaIntegration.ts'
+import { buildIntegrationZip, INTEGRATION_ZIP } from './haIntegrationZip.ts'
 import { writeChecksumFile } from './releaseChecksum.ts'
-import {
-  bundledDependencyNames,
-  collectBundledDependencyInfo,
-  generateThirdPartyMarkdown,
-  resolveTransitiveRuntimeDependencyPaths,
-  type PackageLockFile,
-} from './thirdPartyNotices.ts'
+import { buildThirdPartyMarkdown } from './thirdPartyNotices.ts'
 
 /**
  * Step two of the release pipeline (`.github/workflows/auto-release.yml`,
- * docs/releasing.md): build the library at the version
- * `tools/releaseVersion.ts` already computed, generate the release assets,
+ * docs/releasing.md): build the library — and from it the Home Assistant
+ * integration zip — at the version `tools/releaseVersion.ts` already
+ * computed, generate the release assets,
  * and — when this run is the one that owns that version — create the
  * `vX.Y.Z` tag and GitHub release with `gh release create`.
  *
@@ -43,6 +40,22 @@ export interface ReleaseRunEnv {
 const PLAIN_SEMVER = /^\d+\.\d+\.\d+$/
 
 /**
+ * The environment of `--dry-run`: the version only. A dry run builds every
+ * release asset exactly as the real run does (`buildReleaseAssets`) and
+ * stops before `gh`, so it needs no commit and no token — it is how the
+ * release's bytes are checked on a laptop before a merge.
+ */
+export function requireDryRunEnv(env: NodeJS.ProcessEnv): { version: string } {
+  const version = env.APP_VERSION?.trim()
+  if (!version || !PLAIN_SEMVER.test(version)) {
+    throw new Error(
+      `APP_VERSION must be a plain X.Y.Z version computed by tools/releaseVersion.ts — got ${JSON.stringify(env.APP_VERSION ?? null)}`,
+    )
+  }
+  return { version }
+}
+
+/**
  * Read and validate the environment the steps below need, as a pure
  * function so the "fail loudly up front" guard is unit-tested rather than
  * only exercised for real by the workflow (AGENTS.md). Checked BEFORE the
@@ -53,12 +66,7 @@ const PLAIN_SEMVER = /^\d+\.\d+\.\d+$/
  * skip the release without anyone noticing.
  */
 export function requireReleaseEnv(env: NodeJS.ProcessEnv): ReleaseRunEnv {
-  const version = env.APP_VERSION?.trim()
-  if (!version || !PLAIN_SEMVER.test(version)) {
-    throw new Error(
-      `APP_VERSION must be a plain X.Y.Z version computed by tools/releaseVersion.ts — got ${JSON.stringify(env.APP_VERSION ?? null)}`,
-    )
-  }
+  const { version } = requireDryRunEnv(env)
   const createReleaseRaw = env.CREATE_RELEASE?.trim()
   if (createReleaseRaw !== 'true' && createReleaseRaw !== 'false') {
     throw new Error(
@@ -79,25 +87,6 @@ export function requireReleaseEnv(env: NodeJS.ProcessEnv): ReleaseRunEnv {
     )
   }
   return { version, createRelease: createReleaseRaw === 'true', targetSha }
-}
-
-/**
- * Third-party license inventory (issue #103) — the transitive closure of
- * package.json's direct "dependencies", traversed through
- * `package-lock.json`'s locked graph (production deps only, issue #113
- * review finding: a direct-deps-only list missed packages like
- * crelt/style-mod/w3c-keyname that @codemirror/view itself pulls in). That
- * full closure is the exact set vite.lib.config.ts bundles into the single
- * ESM. NOT a heavyweight scanner; fails loudly if any bundled package is
- * missing a license field.
- */
-export function buildThirdPartyMarkdown(repoRoot: string): string {
-  const repoPackageJson = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')) as {
-    dependencies?: Record<string, string>
-  }
-  const packageLock = JSON.parse(readFileSync(join(repoRoot, 'package-lock.json'), 'utf8')) as PackageLockFile
-  const resolvedPaths = resolveTransitiveRuntimeDependencyPaths(packageLock, bundledDependencyNames(repoPackageJson))
-  return generateThirdPartyMarkdown(collectBundledDependencyInfo(resolvedPaths, repoRoot))
 }
 
 /** `gh release create` args — pure, so the asset list and `--target` pinning are unit-tested. */
@@ -136,7 +125,18 @@ export const RELEASE_ASSET_NAMES = [
   'THIRD_PARTY.md',
   'odl-drawcustom-designer.js.sha256',
   'odl-drawcustom-designer.d.ts.sha256',
+  // The Home Assistant integration (hacs.json `filename`, docs/marketplace.md).
+  INTEGRATION_ZIP,
+  `${INTEGRATION_ZIP}.sha256`,
 ] as const
+
+export type ReleaseAssetName = (typeof RELEASE_ASSET_NAMES)[number]
+
+/**
+ * The checksum assets. Their contents ARE the digests of the big assets, so
+ * reconciliation verifies those by fetching only these few bytes.
+ */
+export const RELEASE_CHECKSUM_ASSET_NAMES = RELEASE_ASSET_NAMES.filter((name) => name.endsWith('.sha256'))
 
 export type ReconcileDecision =
   | { action: 'complete'; reason: string }
@@ -155,10 +155,13 @@ export interface PlanReleaseReconcileInput {
 /**
  * Decide how to repair an `already-released` tag (Copilot review, PR #183).
  *
- * `gh release create` is **not atomic**: it creates the tag and the release,
- * then uploads the assets one at a time. If an upload dies, the tag exists
- * and is reachable from HEAD, so the next run's `tools/releaseVersion.ts`
- * reports `already-released` — and if this script simply exited there, the
+ * `gh release create` uploads into a draft and publishes (creating the tag)
+ * only after every asset uploaded, deleting the draft on failure — so a
+ * failed creation normally leaves no tag. A published release can still be
+ * missing an asset (deleted by hand, created by older tooling, a run killed
+ * after publish); its tag is reachable from HEAD, so the next run's
+ * `tools/releaseVersion.ts` reports `already-released` — and if this
+ * script simply exited there, the
  * GitHub release would stay permanently incomplete while npm and Pages
  * proceeded. npm reconciles itself against the registry; the release needs
  * this.
@@ -173,7 +176,7 @@ export interface PlanReleaseReconcileInput {
  *    disagreement is a real anomaly (a different toolchain, a tag moved off
  *    its commit, a hand-edited asset) and must be seen, not clobbered over
  *    bytes a consumer may already have downloaded and checksummed. Checking
- *    the two tiny `.sha256` files covers the two big binaries without
+ *    the tiny `.sha256` files covers the big assets (library, zip) without
  *    downloading them.
  * 3. **A tag with no release fails loudly.** This pipeline cannot produce
  *    that state (`gh release create` makes both together), so it means the
@@ -201,9 +204,9 @@ export function planReleaseReconcile(input: PlanReleaseReconcileInput): Reconcil
     const recorded = recordedChecksums[name]
     if (recorded !== undefined && recorded.trim() !== fresh.trim()) {
       throw new Error(
-        `Release ${tag}'s ${name} does not match this run's freshly built checksum — the release asset says ` +
-          `"${recorded.trim()}" but the rebuild produced "${fresh.trim()}". build:lib is byte-reproducible at a ` +
-          `fixed APP_VERSION, so this is a real anomaly (a moved tag, a different toolchain, a hand-edited ` +
+        `Release ${tag}'s ${name.replace(/\.sha256$/, '')} differs from this run's rebuild — its checksum asset ` +
+          `${name} says "${recorded.trim()}" but the rebuild produced "${fresh.trim()}". The release assets are ` +
+          `byte-reproducible at a fixed APP_VERSION, so this is a real anomaly (a moved tag, a different toolchain, a hand-edited ` +
           `asset). Refusing to overwrite published bytes — investigate before retrying.`,
       )
     }
@@ -223,28 +226,47 @@ export function planReleaseReconcile(input: PlanReleaseReconcileInput): Reconcil
   }
 }
 
-if (import.meta.main) {
-  const { version, createRelease, targetSha } = requireReleaseEnv(process.env)
-  const tag = `v${version}`
-  const repoRoot = process.cwd()
+/**
+ * Build every release asset at `version` — pure file assembly, no network,
+ * shared by the real run and `--dry-run` (the tested procedure is the
+ * shipped procedure). Returns each asset's path keyed by the name the
+ * release carries it under, so creating and reconciling read one list.
+ */
+export function repairedReleaseSummary(tag: string, reason: string): string {
+  return (
+    `## 🩹 Repaired an incomplete GitHub release\n\n${reason}\n\n` +
+    `${tag} was already published but lacked assets this run builds. \`gh release create\` publishes only ` +
+    `after every upload succeeded, so the assets went missing afterwards (deleted by hand, or a release ` +
+    `made by older tooling). The missing assets have now been uploaded — see ` +
+    `docs/releasing.md#failure-and-recovery.\n`
+  )
+}
 
+export function buildReleaseAssets(repoRoot: string, version: string): Record<ReleaseAssetName, string> {
+  const env = { ...process.env, APP_VERSION: version }
   const distLibDir = join(repoRoot, 'dist-lib')
-  const distLibJsPath = join(distLibDir, 'odl-drawcustom-designer.js')
   // Bundled declaration file (issue #122) — a sibling of the ESM, produced by
   // the same build:lib run (vite.lib.config.ts's dts() plugin). Declaration
   // generation failing loudly (tools/dtsDiagnostics.ts) means this file is
   // guaranteed present whenever the build step below succeeds.
+  const distLibJsPath = join(distLibDir, 'odl-drawcustom-designer.js')
   const distLibDtsPath = join(distLibDir, 'odl-drawcustom-designer.d.ts')
 
-  // Build the library with the ALREADY-DECIDED version injected
-  // (tools/version.ts / tools/buildDefines.ts read APP_VERSION from the
-  // environment). Built unconditionally, including when the release already
-  // exists: the npm job consumes `dist-lib/` as this job's artifact, so a
-  // re-run after a failed publish has the same bytes to reconcile with.
-  console.log(`Building the library for ${tag}...`)
-  execFileSync('npm', ['run', 'build:lib'], {
-    stdio: 'inherit',
-    env: { ...process.env, APP_VERSION: version },
+  // Built unconditionally, including when the release already exists: a
+  // re-run reconciles against these same, byte-reproducible bytes.
+  console.log(`Building the library for v${version}...`)
+  execFileSync('npm', ['run', 'build:lib'], { cwd: repoRoot, stdio: 'inherit', env })
+
+  // The Home Assistant integration from that same library build (ADR-019):
+  // panel build + assembly (manifest stamped with `version`), then the zip.
+  // Node only — no Python toolchain in the release job.
+  console.log(`Assembling the Home Assistant integration for v${version}...`)
+  execFileSync('npm', ['run', 'assemble:ha'], { cwd: repoRoot, stdio: 'inherit', env })
+  const haOutRoot = join(repoRoot, HA_OUTPUT_ROOT)
+  const integration = buildIntegrationZip({
+    integrationDir: join(haOutRoot, INTEGRATION_SOURCE),
+    outDir: haOutRoot,
+    version,
   })
 
   const thirdPartyPath = join(distLibDir, 'THIRD_PARTY.md')
@@ -252,28 +274,40 @@ if (import.meta.main) {
 
   // sha256 checksums of the built artifacts — release assets, verifiable with
   // `shasum -a 256 -c` (bare `-c` defaults to SHA-1 and mis-verifies).
-  const checksumPath = writeChecksumFile(distLibJsPath)
-  const dtsChecksumPath = writeChecksumFile(distLibDtsPath)
-
-  // Absolute paths keyed by the asset NAME the release carries them under,
-  // so reconciliation can turn "these names are missing" into "upload these
-  // files" without a second, drift-prone list.
-  const assetPathsByName: Record<string, string> = {
+  return {
     'odl-drawcustom-designer.js': distLibJsPath,
     'odl-drawcustom-designer.d.ts': distLibDtsPath,
     LICENSE: join(repoRoot, 'LICENSE'),
     NOTICE: join(repoRoot, 'NOTICE'),
     'THIRD_PARTY.md': thirdPartyPath,
-    'odl-drawcustom-designer.js.sha256': checksumPath,
-    'odl-drawcustom-designer.d.ts.sha256': dtsChecksumPath,
+    'odl-drawcustom-designer.js.sha256': writeChecksumFile(distLibJsPath),
+    'odl-drawcustom-designer.d.ts.sha256': writeChecksumFile(distLibDtsPath),
+    [INTEGRATION_ZIP]: integration.zipPath,
+    [`${INTEGRATION_ZIP}.sha256`]: integration.checksumPath,
   }
+}
+
+if (import.meta.main) {
+  const repoRoot = process.cwd()
+
+  if (process.argv.includes('--dry-run')) {
+    const { version } = requireDryRunEnv(process.env)
+    const assets = buildReleaseAssets(repoRoot, version)
+    console.log(`Dry run: v${version} would be released with ${RELEASE_ASSET_NAMES.length} assets (nothing published):`)
+    for (const name of RELEASE_ASSET_NAMES) console.log(`  ${name}  ${assets[name]}`)
+    for (const name of RELEASE_CHECKSUM_ASSET_NAMES) console.log(`  ${readFileSync(assets[name], 'utf8').trim()}`)
+    process.exit(0)
+  }
+
+  const { version, createRelease, targetSha } = requireReleaseEnv(process.env)
+  const tag = `v${version}`
+  const assetPathsByName = buildReleaseAssets(repoRoot, version)
 
   if (!createRelease) {
     // `already-released` (tools/releaseVersion.ts): HEAD is this tag. NOT a
-    // plain exit — `gh release create` is not atomic (it creates the tag,
-    // then uploads assets one by one), so a run that died mid-upload leaves
-    // a tag whose release is incomplete, and every later run would classify
-    // it as already-released. Reconcile instead: read back what the release
+    // plain exit — a published release can be missing an asset (hand
+    // edits, older tooling, a run killed after publish), and every later
+    // run would classify its tag as already-released. Reconcile instead: read back what the release
     // carries and upload whatever is missing. See planReleaseReconcile above
     // for the three rulings this implements.
     console.log(`${tag} is already released — reconciling its assets...`)
@@ -294,14 +328,13 @@ if (import.meta.main) {
     }
 
     // Only the checksum files are compared — they are tiny, and their
-    // contents ARE the digests of the two big binaries, so this verifies
-    // those without downloading 5.7 MB of release assets.
-    const checksumAssetNames = ['odl-drawcustom-designer.js.sha256', 'odl-drawcustom-designer.d.ts.sha256']
+    // contents ARE the digests of the big assets, so this verifies those
+    // without downloading megabytes of release assets.
     const freshChecksums: Record<string, string> = {}
     const recordedChecksums: Record<string, string> = {}
     const recordedDir = mkdtempSync(join(tmpdir(), 'release-reconcile-'))
-    for (const name of checksumAssetNames) {
-      freshChecksums[name] = readFileSync(assetPathsByName[name]!, 'utf8')
+    for (const name of RELEASE_CHECKSUM_ASSET_NAMES) {
+      freshChecksums[name] = readFileSync(assetPathsByName[name], 'utf8')
       if (!releaseAssetNames.includes(name)) {
         continue
       }
@@ -324,15 +357,12 @@ if (import.meta.main) {
     }
 
     console.warn(`Repairing an incomplete release: ${reconcile.reason}`)
-    execFileSync('gh', ghReleaseUploadArgs(tag, reconcile.assetNames.map((name) => assetPathsByName[name]!)), {
-      stdio: 'inherit',
-    })
-    writeGithubStepSummary(
-      process.env,
-      `## 🩹 Repaired an incomplete GitHub release\n\n${reconcile.reason}\n\n` +
-        `A previous run created ${tag} but did not finish uploading its assets (\`gh release create\` is not ` +
-        `atomic). The missing assets have now been uploaded — see docs/releasing.md#failure-and-recovery.\n`,
+    execFileSync(
+      'gh',
+      ghReleaseUploadArgs(tag, reconcile.assetNames.map((name) => assetPathsByName[name as ReleaseAssetName])),
+      { stdio: 'inherit' },
     )
+    writeGithubStepSummary(process.env, repairedReleaseSummary(tag, reconcile.reason))
     console.log(`Reconciled ${tag}.`)
     process.exit(0)
   }
@@ -344,15 +374,7 @@ if (import.meta.main) {
   // HEAD, a concurrent run) — not something to paper over.
   execFileSync(
     'gh',
-    ghReleaseCreateArgs(tag, targetSha, [
-      distLibJsPath,
-      distLibDtsPath,
-      'LICENSE',
-      'NOTICE',
-      thirdPartyPath,
-      checksumPath,
-      dtsChecksumPath,
-    ]),
+    ghReleaseCreateArgs(tag, targetSha, RELEASE_ASSET_NAMES.map((name) => assetPathsByName[name])),
     { stdio: 'inherit' },
   )
 

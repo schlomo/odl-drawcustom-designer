@@ -1,7 +1,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
-import { buildThirdPartyMarkdown } from './createRelease.ts'
+import { buildThirdPartyMarkdown } from './thirdPartyNotices.ts'
 import { DEV_APP_VERSION, resolveAppVersion } from './version.ts'
 
 /**
@@ -82,7 +82,10 @@ export function assembleHaIntegration(options: AssembleHaOptions): string {
   rmSync(outRoot, { recursive: true, force: true })
   cpSync(source, outDir, {
     recursive: true,
-    filter: (path) => !/(^|\/)(__pycache__|frontend)(\/|$)|\.pyc$/.test(path.slice(source.length)),
+    // Build output, Python bytecode, and macOS Finder metadata (.DS_Store) —
+    // the last only so a Finder visit cannot fail the zip's dotfile check;
+    // any other stray file still reaches the zip tool, which refuses it.
+    filter: (path) => !/(^|\/)(__pycache__|frontend|\.DS_Store)(\/|$)|\.pyc$/.test(path.slice(source.length)),
   })
 
   const library = readFileSync(libraryPath)
