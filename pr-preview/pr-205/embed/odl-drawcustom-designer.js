@@ -9057,7 +9057,7 @@ function ie(e) {
 	return `${S}-${e}`;
 }
 // src/core/buildInfo.ts
-var ae = /* @__PURE__ */ new Set(["dev", "test"]), O = "feat/ha-companion-packaging", k = "a4bbefd", oe = "4cc1b30", se = "0.0.0-dev", ce = /^\d+\.\d+\.\d+$/;
+var ae = /* @__PURE__ */ new Set(["dev", "test"]), O = "feat/ha-companion-packaging", k = "efb3bcf", oe = "cd981a0", se = "0.0.0-dev", ce = /^\d+\.\d+\.\d+$/;
 function A(e) {
 	return ce.test(e);
 }
@@ -72851,7 +72851,7 @@ function Jln(e, t, n, r, i, a, o, s, c, l = {
 					a.current = !1;
 				},
 				blur: () => {
-					a.current = !1, u?.current?.();
+					a.current = !1, (0, y.flushSync)(() => u?.current?.());
 				}
 			}),
 			Kin(),
