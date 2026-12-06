@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '../../src/embed'
 import type { MountHandle } from '../../src/embed'
 import Dexie from 'dexie'
+import { EditorView } from '@codemirror/view'
 import { DesignerDatabase, readSessionFromDb, readVariablesFromDb } from '../../src/storage'
 import { persistenceDatabaseName } from '../../src/embed/embeddedHost'
 
@@ -499,6 +500,56 @@ describe('MountOptions.persistence: a property-field edit in progress', () => {
     destroy(handle)
     const again = mountDesigner({ payload: FIRST, persistence: { key } })
     await waitFor(() => expect(again.getPayload()).toContain('Typed'))
+  })
+})
+
+describe('MountOptions.persistence: text still being typed outside the property panel', () => {
+  it('keeps YAML typed just before the mount is destroyed', async () => {
+    const key = freshKey()
+    const handle = mountDesigner({ payload: FIRST, persistence: { key } })
+    await rendered()
+    const view = EditorView.findFromDOM(container.shadowRoot!.querySelector('.cm-editor') as HTMLElement)!
+    const text = view.state.doc.toString()
+    const at = text.indexOf('First')
+    act(() => {
+      view.dispatch({
+        changes: { from: at, to: at + 'First'.length, insert: 'Typed' },
+        userEvent: 'input.type',
+      })
+    })
+    // Inside the editor's parse debounce: only the teardown flush can keep it.
+    destroy(handle)
+    const again = mountDesigner({ payload: FIRST, persistence: { key } })
+    await waitFor(() => expect(again.getPayload()).toContain('Typed'))
+  })
+
+  it('keeps a variable rename still in its field when the mount is destroyed', async () => {
+    const key = freshKey()
+    const demo = { payload: EDITED, variables: { greeting: 'hello' } }
+    const handle = mountDesigner({ payload: FIRST, demo, persistence: { key } })
+    await rendered()
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    await act(async () => {
+      fireEvent.click(shadowButton('Load Demo'))
+    })
+    act(() => {
+      fireEvent.click(shadowButton('Simulator'))
+    })
+    act(() => {
+      fireEvent.click(shadowButton('all'))
+    })
+    const name = await waitFor(() => {
+      const input = container.shadowRoot!.querySelector<HTMLInputElement>('input[aria-label="Variable name greeting"]')
+      expect(input).not.toBeNull()
+      return input!
+    })
+    act(() => {
+      name.focus()
+      fireEvent.change(name, { target: { value: 'salutation' } })
+    })
+    destroy(handle)
+    const database = new DesignerDatabase(persistenceDatabaseName(key))
+    await waitFor(async () => expect(await readVariablesFromDb(database)).toEqual({ salutation: 'hello' }))
   })
 })
 

@@ -43,7 +43,7 @@ import {
 } from './property-fields'
 import { getScopedElementById } from '../lib/scoped-dom'
 import { shell } from '../styles/shell'
-import { PROPERTY_FIELDS_ATTRIBUTE } from '../lib/fieldDrafts'
+import { DRAFT_FIELDS_ATTRIBUTE } from '../lib/fieldDrafts'
 
 interface ElementPropertyFormProps {
   element: DrawElement
@@ -515,7 +515,7 @@ export function ElementPropertyForm({
   }
 
   return (
-    <div className="space-y-3" {...{ [PROPERTY_FIELDS_ATTRIBUTE]: '' }}>
+    <div className="space-y-3" {...{ [DRAFT_FIELDS_ATTRIBUTE]: '' }}>
       {properties.map((property) => (
         <div key={property}>
           <PropertyField

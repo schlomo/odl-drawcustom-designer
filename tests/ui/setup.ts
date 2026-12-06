@@ -38,6 +38,16 @@ Object.defineProperty(globalThis, 'localStorage', {
   configurable: true,
 })
 
+// jsdom reports `navigator.vendor` as "Apple Computer, Inc.", so CodeMirror
+// takes its Safari shadow-root selection path, which calls
+// `document.execCommand` — absent in jsdom. A dispatch into a focused editor
+// inside a shadow root (every embedded mount) then throws. Real browsers have
+// it; returning `false` ("not executed") makes CodeMirror fall back to the
+// plain Selection, as it does when the hack finds nothing.
+if (typeof Document !== 'undefined' && typeof Document.prototype.execCommand !== 'function') {
+  Document.prototype.execCommand = () => false
+}
+
 beforeEach(async () => {
   localStorageMock.clear()
   await clearAllStores()

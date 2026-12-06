@@ -252,6 +252,51 @@ describe('MountOptions.persistence: the display the user picked', () => {
     expect(activeRotation()).toBe('90°')
   })
 
+  it('is not applied once the user has loaded the demo before the first push', async () => {
+    const key = freshKey()
+    await leaveAfter(key, { targets: [KITCHEN, OFFICE] }, () => selectDisplay('Office display'))
+
+    const second = await comeBack(key)
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    act(() => {
+      fireEvent.click(designer().getByRole('button', { name: /Load Demo/ }))
+    })
+    act(() => second.setTargets([KITCHEN, OFFICE]))
+
+    expect(pickedLabel()).toBe('Virtual display')
+    expect(locked()).toBe(false)
+  })
+
+  it('settles against the kept choice a push made while the kept work is still loading', async () => {
+    const key = freshKey()
+    await leaveAfter(key, { targets: [KITCHEN, OFFICE] }, () => selectDisplay('Office display'))
+
+    const second = mountDesigner({ payload: PAYLOAD, persistence: { key } })
+    act(() => second.setTargets([KITCHEN, OFFICE]))
+    await rendered()
+
+    expect(pickedLabel()).toBe('Office display')
+    expect(locked()).toBe(true)
+  })
+
+  it('restores an unlocked choice whose display arrives with the first push, and locking returns to it', async () => {
+    const key = freshKey()
+    await leaveAfter(key, { targets: [KITCHEN, OFFICE] }, () => {
+      selectDisplay('Office display')
+      fireEvent.click(designer().getByRole('button', { name: 'Unlock display config' }))
+      fireEvent.click(designer().getByRole('button', { name: '90°' }))
+    })
+
+    const second = await comeBack(key)
+    act(() => second.setTargets([KITCHEN, OFFICE]))
+    expect(pickedLabel()).toBe('Virtual display')
+    expect(activeRotation()).toBe('90°')
+
+    fireEvent.click(designer().getByRole('button', { name: 'Lock display config' }))
+    expect(pickedLabel()).toBe('Office display')
+    expect(resolution()).toHaveTextContent(/400\s*×\s*300/)
+  })
+
   it('keeps the virtual display: a lone pushed target is not adopted over it', async () => {
     const key = freshKey()
     await leaveAfter(key, { targets: [KITCHEN] }, () => selectDisplay('Virtual display'))
@@ -373,6 +418,20 @@ describe('MountOptions.persistence: rotation of a kept display', () => {
     expect(pickedLabel()).toBe('Office display')
     expect(locked()).toBe(true)
     expect(activeRotation()).toBe('180°')
+  })
+
+  it('never brings a kept display back with the rotation the user gave a display adopted meanwhile', async () => {
+    const key = freshKey()
+    await leaveAfter(key, { targets: [OFFICE, HALLWAY] }, () => selectDisplay('Office display'))
+
+    const second = await comeBack(key, { targets: [HALLWAY] })
+    expect(pickedLabel()).toBe('Hallway')
+    fireEvent.click(designer().getByRole('button', { name: '180°' }))
+    destroy(second)
+
+    await comeBack(key, { targets: [OFFICE, HALLWAY] })
+    expect(pickedLabel()).toBe('Office display')
+    expect(activeRotation()).toBe('0°')
   })
 
   it('never applies a rotation kept for one display to another', async () => {

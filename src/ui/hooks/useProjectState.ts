@@ -2081,6 +2081,7 @@ export function useProjectState(
     // While the display is locked to a host-defined config, Load Demo keeps
     // it (issue #70) — the demo payload loads, the display does not change.
     if (!(displayLockedRef.current && hostDisplayRef.current)) {
+      dropPendingDisplayChoice()
       commitCanvas({ ...SHOWCASE_CANVAS })
     }
     commitElements(cloneShowcaseElements())
@@ -2104,7 +2105,7 @@ export function useProjectState(
     // Variables are not a host channel — no push can supply or clobber them —
     // so the demo's own variables seed in either mode.
     commitVariables(simulator.variables)
-  }, [commitCanvas, commitElements, commitSelectedIndices, commitVariables, hostDemo, resetEditHistory, yamlArmExternalReplaceRef])
+  }, [commitCanvas, commitElements, commitSelectedIndices, commitVariables, dropPendingDisplayChoice, hostDemo, resetEditHistory, yamlArmExternalReplaceRef])
 
   const nudgeElement = useCallback(
     (index: number, dx: number, dy: number) => {
