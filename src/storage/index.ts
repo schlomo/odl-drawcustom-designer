@@ -25,6 +25,7 @@ export {
 export type {
   PersistedEditHistory,
   SessionCanvas,
+  SessionDisplayChoice,
   SessionEditSnapshot,
   SessionSnapshot,
   StoredAsset,

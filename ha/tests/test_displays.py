@@ -1,0 +1,335 @@
+"""The displays the panel can target, read from real stock entries through stock.py.
+
+They are a websocket subscription: the current list at once, and a fresh one
+whenever a stock entry loads, unloads or changes its data (the panel may be
+open while Home Assistant is still setting stock up).
+"""
+
+from __future__ import annotations
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
+from opendisplay import ColorScheme
+import pytest
+from pytest_homeassistant.common import MockConfigEntry
+from pytest_homeassistant.typing import MockHAClientWebSocket, WebSocketGenerator
+
+from .conftest import AddStockDisplay
+from .displays import BWR, BWRY, MONO, Panel, cached_state
+
+
+async def _subscribe(
+    hass: HomeAssistant, ws_client: WebSocketGenerator, token: str | None = None
+) -> tuple[MockHAClientWebSocket, dict]:
+    client = await (ws_client(hass, token) if token else ws_client(hass))
+    await client.send_json_auto_id({"type": "odl_designer/subscribe_displays"})
+    return client, await client.receive_json()
+
+
+async def _next(client: MockHAClientWebSocket) -> dict:
+    message = await client.receive_json()
+    assert message["type"] == "event", message
+    return message["event"]
+
+
+async def _displays(
+    hass: HomeAssistant, ws_client: WebSocketGenerator, token: str | None = None
+) -> dict:
+    """Subscribe and return the first list."""
+    client, result = await _subscribe(hass, ws_client, token)
+    assert result["success"], result
+    return await _next(client)
+
+
+def _ids(event: dict) -> list[str]:
+    return [target["id"] for target in event["displays"]]
+
+
+@pytest.mark.usefixtures("companion")
+async def test_mono_bwr_bwry_panels_become_targets(
+    hass: HomeAssistant,
+    add_stock_display: AddStockDisplay,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """Each loaded display arrives with its geometry and its own palette."""
+    added = {panel.name: await add_stock_display(panel) for panel in (MONO, BWR, BWRY)}
+    answer = await _displays(hass, hass_ws_client)
+    assert answer["error"] is None
+    by_label = {target["label"]: target for target in answer["displays"]}
+    assert answer["www_dir"] == hass.config.path("www")
+
+    expected_inks = {
+        MONO: {"black", "white"},
+        BWR: {"black", "white", "red"},
+        BWRY: {"black", "white", "red", "yellow"},
+    }
+    for panel in (MONO, BWR, BWRY):
+        target = by_label[f"OpenDisplay {panel.name}"]
+        assert target["id"] == added[panel.name].device_id
+        spec = target["display"]
+        assert (spec["pixelWidth"], spec["pixelHeight"]) == (panel.width, panel.height)
+        assert (spec["renderWidth"], spec["renderHeight"]) == (
+            panel.width,
+            panel.height,
+        )
+        assert spec["rotationDegrees"] == 0
+        assert spec["colorScheme"] == panel.color_scheme.value
+        assert set(spec["availableColors"]) == expected_inks[panel]
+        assert set(spec["colorMap"]) == expected_inks[panel]
+        assert all(
+            len(hex_) == 7 and hex_.startswith("#")
+            for hex_ in spec["colorMap"].values()
+        )
+
+
+@pytest.mark.usefixtures("companion")
+async def test_mounting_rotation_swaps_the_drawing_surface(
+    hass: HomeAssistant,
+    add_stock_display: AddStockDisplay,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """A panel mounted at 90 degrees is designed portrait."""
+    await add_stock_display(
+        Panel("Rotated BWR", 296, 128, ColorScheme.BWR, rotation=90)
+    )
+    (target,) = (await _displays(hass, hass_ws_client))["displays"]
+    spec = target["display"]
+    assert spec["rotationDegrees"] == 90
+    assert (spec["renderWidth"], spec["renderHeight"]) == (128, 296)
+
+
+@pytest.mark.usefixtures("companion")
+async def test_non_admin_users_get_the_displays(
+    hass: HomeAssistant,
+    add_stock_display: AddStockDisplay,
+    hass_ws_client: WebSocketGenerator,
+    hass_read_only_access_token: str,
+) -> None:
+    """The panel is for every user, so is its data."""
+    await add_stock_display(BWR)
+    answer = await _displays(hass, hass_ws_client, hass_read_only_access_token)
+    assert len(answer["displays"]) == 1
+
+
+@pytest.mark.usefixtures("companion")
+async def test_unloaded_stock_entries_are_not_targets(
+    hass: HomeAssistant,
+    add_stock_display: AddStockDisplay,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """Only LOADED stock entries can be sent to, so only they are offered."""
+    kept = await add_stock_display(BWR)
+    gone = await add_stock_display(MONO)
+    assert await hass.config_entries.async_unload(gone.entry.entry_id)
+    assert _ids(await _displays(hass, hass_ws_client)) == [kept.device_id]
+
+
+@pytest.mark.usefixtures("companion")
+async def test_unexpected_stock_layout_fails_loudly_naming_the_entry(
+    hass: HomeAssistant,
+    add_stock_display: AddStockDisplay,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """A stock release that stores its device config elsewhere is an error, never a guessed display."""
+    display = await add_stock_display(BWR)
+    hass.config_entries.async_update_entry(
+        display.entry, data={"cached_state": {"firmware": {}}}
+    )
+    answer = await _displays(hass, hass_ws_client)
+    assert answer["displays"] == []
+    assert "OpenDisplay Medium BWR" in answer["error"]
+    assert "cached_state" in answer["error"]
+
+
+async def test_displays_refused_while_companion_not_loaded(
+    hass: HomeAssistant, companion: ConfigEntry, hass_ws_client: WebSocketGenerator
+) -> None:
+    """The command answers an error once the entry is unloaded."""
+    assert await hass.config_entries.async_unload(companion.entry_id)
+    _, answer = await _subscribe(hass, hass_ws_client)
+    assert answer["error"]["code"] == "not_loaded"
+
+
+@pytest.mark.usefixtures("companion")
+async def test_a_stock_entry_loading_later_is_pushed(
+    hass: HomeAssistant,
+    add_stock_display: AddStockDisplay,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """The panel opened before stock finished setting up still gets the display."""
+    client, result = await _subscribe(hass, hass_ws_client)
+    assert result["success"], result
+    assert _ids(await _next(client)) == []
+    display = await add_stock_display(BWR)
+    event = await _next(client)
+    while _ids(event) != [display.device_id]:
+        event = await _next(client)
+    assert event["error"] is None
+
+
+@pytest.mark.usefixtures("companion")
+async def test_an_unloaded_entry_disappears_and_a_data_change_is_pushed(
+    hass: HomeAssistant,
+    add_stock_display: AddStockDisplay,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """Unload removes the display; new cached data changes its spec."""
+    kept = await add_stock_display(BWR)
+    gone = await add_stock_display(MONO)
+    client, result = await _subscribe(hass, hass_ws_client)
+    assert result["success"], result
+    assert sorted(_ids(await _next(client))) == sorted([kept.device_id, gone.device_id])
+    assert await hass.config_entries.async_unload(gone.entry.entry_id)
+    event = await _next(client)
+    while _ids(event) != [kept.device_id]:
+        event = await _next(client)
+
+    rotated = Panel(BWR.name, BWR.width, BWR.height, BWR.color_scheme, rotation=90)
+    hass.config_entries.async_update_entry(
+        kept.entry, data={"cached_state": cached_state(rotated)}
+    )
+    event = await _next(client)
+    while event["displays"][0]["display"]["rotationDegrees"] != 90:
+        event = await _next(client)
+
+
+@pytest.mark.usefixtures("companion")
+async def test_unsubscribing_stops_the_updates(
+    hass: HomeAssistant,
+    add_stock_display: AddStockDisplay,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """After unsubscribe_events no further list is sent."""
+    client, result = await _subscribe(hass, hass_ws_client)
+    assert result["success"], result
+    await _next(client)
+    await client.send_json_auto_id(
+        {"type": "unsubscribe_events", "subscription": result["id"]}
+    )
+    assert (await client.receive_json())["success"]
+    await add_stock_display(BWR)
+    await client.send_json_auto_id({"type": "ping"})
+    assert (await client.receive_json())["type"] == "pong"
+
+
+@pytest.mark.usefixtures("companion")
+async def test_one_broken_display_does_not_hide_the_others(
+    hass: HomeAssistant,
+    add_stock_display: AddStockDisplay,
+    hass_ws_client: WebSocketGenerator,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A display whose spec cannot be built (e.g. a palette error) is named, not fatal."""
+    from custom_components.odl_designer import capabilities
+
+    kept = await add_stock_display(BWR)
+    broken = await add_stock_display(MONO)
+    build_spec = capabilities._display_spec
+
+    def failing_for_mono(display):
+        if int(display.pixel_width) == MONO.width:
+            raise ValueError("no palette for this panel")
+        return build_spec(display)
+
+    monkeypatch.setattr(capabilities, "_display_spec", failing_for_mono)
+    answer = await _displays(hass, hass_ws_client)
+    assert _ids(answer) == [kept.device_id]
+    assert "OpenDisplay Small Mono" in answer["error"]
+    assert "no palette for this panel" in answer["error"]
+    assert broken.entry.entry_id in caplog.text
+
+
+@pytest.mark.usefixtures("companion")
+async def test_a_failed_build_is_an_error_event_and_the_subscription_lives_on(
+    hass: HomeAssistant,
+    add_stock_display: AddStockDisplay,
+    hass_ws_client: WebSocketGenerator,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Even a failure outside any one display reaches the panel, and later builds recover."""
+    from custom_components.odl_designer import stock
+
+    loaded_entries = stock.loaded_entries
+    calls = 0
+
+    def failing_once(hass_: HomeAssistant):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("registry exploded")
+        return loaded_entries(hass_)
+
+    monkeypatch.setattr(stock, "loaded_entries", failing_once)
+    client, result = await _subscribe(hass, hass_ws_client)
+    assert result["success"], result
+    first = await _next(client)
+    assert first["displays"] == []
+    assert "registry exploded" in first["error"]
+
+    display = await add_stock_display(BWR)
+    event = await _next(client)
+    while _ids(event) != [display.device_id]:
+        event = await _next(client)
+    assert event["error"] is None
+
+
+@pytest.mark.usefixtures("companion")
+async def test_renaming_a_display_is_pushed(
+    hass: HomeAssistant,
+    add_stock_display: AddStockDisplay,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """The label follows a rename in the device registry."""
+    display = await add_stock_display(BWR)
+    client, result = await _subscribe(hass, hass_ws_client)
+    assert result["success"], result
+    await _next(client)
+    dr.async_get(hass).async_update_device(display.device_id, name_by_user="Kitchen")
+    event = await _next(client)
+    assert [target["label"] for target in event["displays"]] == ["Kitchen"]
+
+
+@pytest.mark.usefixtures("companion")
+async def test_a_burst_of_device_changes_is_coalesced_and_others_are_ignored(
+    hass: HomeAssistant,
+    add_stock_display: AddStockDisplay,
+    hass_ws_client: WebSocketGenerator,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """N registry events cost a bounded number of builds; the last list is right."""
+    from custom_components.odl_designer import websocket
+
+    display = await add_stock_display(BWR)
+    client, result = await _subscribe(hass, hass_ws_client)
+    assert result["success"], result
+    await _next(client)
+
+    builds = 0
+    build = websocket.async_displays_message
+
+    async def counted(hass_: HomeAssistant):
+        nonlocal builds
+        builds += 1
+        return await build(hass_)
+
+    monkeypatch.setattr(websocket, "async_displays_message", counted)
+
+    other = MockConfigEntry(domain="test")
+    other.add_to_hass(hass)
+    registry = dr.async_get(hass)
+    for n in range(20):
+        registry.async_get_or_create(
+            config_entry_id=other.entry_id, identifiers={("test", f"other-{n}")}
+        )
+    await hass.async_block_till_done()
+    assert builds == 0
+
+    for n in range(50):
+        registry.async_update_device(display.device_id, name_by_user=f"Name {n}")
+    await hass.async_block_till_done()
+    assert 1 <= builds <= 2
+    event = await _next(client)
+    while event["displays"][0]["label"] != "Name 49":
+        event = await _next(client)

@@ -12,6 +12,7 @@ Copilot also reads root **[`AGENTS.md`](../AGENTS.md)** natively. Follow it firs
 4. **HA parity** — do not commit visual/export fixes verified only by HTML/SVG attributes; use geometry or pixel/outcome tests on the render/export path. Verify against the vendored renderer or measured library behaviour, not the spec doc — spec docs have shipped inverted (offset_y/spacing, issue #169).
 5. Run `npm test` and `npm run lint` after changes.
 6. Run `npm run build` before committing.
+7. **HA companion** (`custom_components/odl_designer/`, `src/ha-panel/`, `ha/`) — read ADR-019; stock coupling only in `stock.py`; no stock library imported before the stock check; every file/URL/history read goes through `access.py` / the user's permissions; run `npm run build:ha && npm run lint:ha && npm run test:ha && npm run test:ha:min` (needs `uv`).
 
 Spec: `docs/spec/supported_types.md` · Parity: `docs/spec/odl-gap-report.md`
 

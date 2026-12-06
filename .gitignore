@@ -37,3 +37,12 @@ coverage
 
 # CI test reports (JUnit XML from vitest + playwright)
 /reports
+
+# Home Assistant companion (ADR-019)
+/.cache
+/dist-ha
+/dist-ha-panel
+.venv
+.venv-*
+__pycache__/
+*.pyc

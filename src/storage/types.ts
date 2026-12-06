@@ -54,6 +54,21 @@ export interface PersistedEditHistory {
   redoStack: SessionEditSnapshot[]
 }
 
+/**
+ * The display the user chose in an embedded designer (ADR-018): a host target
+ * id, or `null` for the virtual display, and whether the display config is
+ * locked onto it. `rotation` is present only when the user turned that target
+ * since picking it — the target's own declared rotation is never kept, so a
+ * restore follows what the host declares then. Kept only by a host-opted
+ * store (`MountOptions.persistence`), and only once the user has made a
+ * choice.
+ */
+export interface SessionDisplayChoice {
+  targetId: string | null
+  locked: boolean
+  rotation?: SessionCanvas['rotation']
+}
+
 /** Single last-edited design row in IndexedDB (ADR-003). */
 export interface SessionSnapshot {
   id: typeof SESSION_ROW_ID
@@ -62,6 +77,7 @@ export interface SessionSnapshot {
   service?: ServiceOptions
   elements: DrawElement[]
   editHistory?: PersistedEditHistory
+  displayChoice?: SessionDisplayChoice
   updatedAt: number
 }
 

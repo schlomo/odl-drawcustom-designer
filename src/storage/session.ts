@@ -1,10 +1,11 @@
 import type { DrawElement, ServiceOptions } from '../core'
 import { isTagColorMode } from '../core/display/palette'
-import { db, ensureDbReady } from './db'
+import { db, ensureDbReady, type DesignerDatabase } from './db'
 import {
   SESSION_ROW_ID,
   type PersistedEditHistory,
   type SessionCanvas,
+  type SessionDisplayChoice,
   type SessionEditSnapshot,
   type SessionSnapshot,
 } from './types'
@@ -146,6 +147,26 @@ export function parsePersistedEditHistory(value: unknown): PersistedEditHistory 
   }
 }
 
+function parseDisplayChoice(value: unknown): SessionDisplayChoice | undefined {
+  if (value == null || typeof value !== 'object') {
+    return undefined
+  }
+  const record = value as Record<string, unknown>
+  const { targetId, locked, rotation } = record
+  if (typeof locked !== 'boolean') {
+    return undefined
+  }
+  if (targetId === null) {
+    return { targetId: null, locked: false }
+  }
+  if (typeof targetId !== 'string' || targetId === '') {
+    return undefined
+  }
+  return ROTATIONS.has(rotation as SessionCanvas['rotation'])
+    ? { targetId, locked, rotation: rotation as SessionCanvas['rotation'] }
+    : { targetId, locked }
+}
+
 export function parseSessionSnapshot(value: unknown): SessionSnapshot | null {
   if (value == null || typeof value !== 'object') {
     return null
@@ -173,6 +194,8 @@ export function parseSessionSnapshot(value: unknown): SessionSnapshot | null {
   const editHistory =
     record.editHistory == null ? undefined : parsePersistedEditHistory(record.editHistory) ?? undefined
 
+  const displayChoice = parseDisplayChoice(record.displayChoice)
+
   return {
     id: SESSION_ROW_ID,
     name: record.name,
@@ -180,13 +203,14 @@ export function parseSessionSnapshot(value: unknown): SessionSnapshot | null {
     service: record.service as ServiceOptions | undefined,
     elements: record.elements,
     editHistory,
+    ...(displayChoice ? { displayChoice } : {}),
     updatedAt,
   }
 }
 
-export async function readSessionFromDb(): Promise<SessionSnapshot | null> {
-  await ensureDbReady()
-  const row = await db.session.get(SESSION_ROW_ID)
+export async function readSessionFromDb(database: DesignerDatabase = db): Promise<SessionSnapshot | null> {
+  await ensureDbReady(database)
+  const row = await database.session.get(SESSION_ROW_ID)
   if (!row) {
     return null
   }
@@ -199,14 +223,18 @@ export interface SessionWritePayload {
   service?: ServiceOptions
   elements: DrawElement[]
   editHistory?: PersistedEditHistory
+  displayChoice?: SessionDisplayChoice
 }
 
-export async function writeSessionToDb(payload: SessionWritePayload): Promise<void> {
-  await ensureDbReady()
+export async function writeSessionToDb(
+  payload: SessionWritePayload,
+  database: DesignerDatabase = db,
+): Promise<void> {
+  await ensureDbReady(database)
   const snapshot: SessionSnapshot = {
     id: SESSION_ROW_ID,
     ...payload,
     updatedAt: Date.now(),
   }
-  await db.session.put(snapshot)
+  await database.session.put(snapshot)
 }
