@@ -120,6 +120,7 @@ function bootstrapWith(value: string): AppBootstrap {
 function stubHost(overrides: Partial<DesignerHost>): DesignerHost {
   return {
     styleScope: 'shadow',
+    title: 'Designer under test',
     theme: { owner: 'host', value: 'light' },
     fill: 'container',
     shareLink: false,

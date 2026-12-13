@@ -54,6 +54,7 @@ function createTestHost(
   let captured: HostPushTarget | null = null
   const host: DesignerHost = {
     styleScope: 'shadow',
+    title: 'Designer under test',
     theme: { owner: 'host', value: 'light' },
     fill: 'container',
     shareLink: false,

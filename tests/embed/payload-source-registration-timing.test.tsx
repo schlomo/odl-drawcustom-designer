@@ -101,6 +101,7 @@ function bootstrapWith(value: string): AppBootstrap {
 function orderSpyHost(order: string[]): DesignerHost {
   return {
     styleScope: 'page',
+    title: 'Designer under test',
     theme: { owner: 'host', value: 'light' },
     fill: 'container',
     shareLink: false,

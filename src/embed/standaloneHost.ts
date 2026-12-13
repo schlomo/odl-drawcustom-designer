@@ -1,3 +1,4 @@
+import { APP_TITLE } from '../core'
 import { writeSessionToDb } from '../storage'
 import { defaultAppBootstrap, loadAppBootstrap } from '../ui/bootstrap/appBootstrap'
 import { subscribeShareHashNavigation } from '../ui/bootstrap/shareHashNavigation'
@@ -16,6 +17,7 @@ export function createStandaloneHost(): DesignerHost {
 
   return {
     styleScope: 'page',
+    title: APP_TITLE,
     theme: { owner: 'designer' },
     fill: 'viewport',
     shareLink: true,
