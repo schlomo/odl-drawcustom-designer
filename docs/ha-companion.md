@@ -363,11 +363,16 @@ system unless stated):
   leaving two repositories in one folder.
 - `components/opendisplay/` (built-in): no `async_migrate_entry`, no config
   flow `VERSION` (so version 1), and nothing writes the entry data except
-  re-authentication and options. The custom OpenDisplay 4.0.0 has no
-  migration and no `VERSION` either. So the fallback in step 4 and the
-  switch back in step 6 leave the entries as they are.
+  re-authentication and options. So the fallback in step 4 leaves the
+  entries as they are.
   *The fallback to the built-in integration was seen on a live system;
   that no entry data changes is concluded from the source only.*
+- The custom OpenDisplay 4.0.0 has no migration and no `VERSION` either.
+  From 4.0.1 on it does migrate: at setup in step 6 it rewrites each entry
+  (minor version 2, the cached device config moves from `config` to
+  `config_tlv`, see [Following stock releases](#following-stock-releases)).
+  The displays stay. Going back to the fork or to OpenDisplay 4.0.0 after
+  that is **not verified**; the backup from step 1 is the way back.
 - `components/marketplace/exceptions.py`, `ReplacesBuiltInNotConfirmedError`
   (`replaces_built_in_not_confirmed`), raised by `_async_pre_install` in
   `repositories/base.py` for a first install whose domain is a built-in
