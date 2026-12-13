@@ -322,7 +322,9 @@ test('target details: the host-named button sits left of the lock, reports the c
   expect(Math.abs(detailsBox!.y - lockBox!.y)).toBeLessThan(lockBox!.height / 2)
 
   await details.click()
-  await expect(page.getByTestId('target-log')).toHaveText('Details requested for: display.kitchen')
+  // Its own box: the selection log keeps saying which display is selected.
+  await expect(page.getByTestId('details-log')).toContainText('Details requested for: display.kitchen')
+  await expect(page.getByTestId('target-log')).toHaveText('Selected display: display.kitchen')
 
   // At the sidebar's narrowest (its resize floor) the heading wraps; neither
   // button is pushed out of the row, which jsdom cannot see.
@@ -344,4 +346,23 @@ test('target details: the host-named button sits left of the lock, reports the c
   // No button on the virtual display, and no space kept for it.
   await picker(page).selectOption({ label: 'Virtual display' })
   await expect(details).toHaveCount(0)
+})
+
+test('an unavailable target stays selected, marked, with the host’s reason in the one box under the picker', async ({
+  page,
+}) => {
+  // The demo's offline switch declares the kitchen tag `unavailable` (ADR-018).
+  await page.getByRole('button', { name: 'Simulate display offline' }).click()
+
+  await expect.poll(() => selectedDisplay(page)).toBe('Kitchen tag (296×128 BWR) (unavailable)')
+  const boxes = page.locator('aside section').first().getByRole('status')
+  await expect(boxes).toHaveCount(1)
+  await expect(boxes).toHaveText('The kitchen tag is offline. It comes back by itself once it reconnects.')
+  // Still that display, still the host's to refuse: nothing moved.
+  expect(await paperSize(page)).toBe('296×128')
+  await expect(page.getByTestId('target-log')).toHaveText('Selected display: display.kitchen')
+
+  await page.getByRole('button', { name: 'Simulate display online' }).click()
+  await expect.poll(() => selectedDisplay(page)).toBe('Kitchen tag (296×128 BWR)')
+  await expect(boxes).toHaveCount(0)
 })

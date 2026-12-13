@@ -161,6 +161,7 @@ const ALL_TARGETS = [KITCHEN_TARGET, ADD_DISPLAY_QUEUE[0], ADD_DISPLAY_QUEUE[1]]
 const savedPayload = document.getElementById('saved-payload')
 const actionLog = document.getElementById('action-log')
 const targetLog = document.getElementById('target-log')
+const detailsLog = document.getElementById('details-log')
 const previewLog = document.getElementById('preview-log')
 const assetLog = document.getElementById('asset-log')
 
@@ -366,7 +367,7 @@ const handle = mount(document.getElementById('designer'), {
   // The host navigates: a real one opens its own page for this target (its
   // router, a new tab, a dialog). This one only shows that it was asked.
   onTargetDetails(targetId) {
-    targetLog.textContent = `Details requested for: ${targetId}`
+    detailsLog.textContent = `Details requested for: ${targetId} (at ${new Date().toLocaleTimeString()})`
   },
   // Preview provider (issue #109, ADR-018): the host renders the payload
   // itself and the designer shows that image instead of its own preview.
@@ -472,6 +473,21 @@ document.getElementById('push-cold').addEventListener('click', () => {
 document.getElementById('toggle-connection').addEventListener('click', (event) => {
   displayOnline = !displayOnline
   handle.setActions(buildActions(displayOnline))
+  // The same fact, declared on the target (ADR-018): the kitchen tag stays in
+  // the picker, marked unavailable, and the designer shows this reason under
+  // the picker while it is the selected display. Not sending to it is this
+  // host's own job — the disabled Send above.
+  targets = targets.map((target) =>
+    target.id === KITCHEN_TARGET.id
+      ? {
+          ...KITCHEN_TARGET,
+          ...(displayOnline
+            ? {}
+            : { unavailable: { reason: 'The kitchen tag is offline. It comes back by itself once it reconnects.' } }),
+        }
+      : target,
+  )
+  handle.setTargets(targets)
   event.target.textContent = displayOnline ? 'Simulate display offline' : 'Simulate display online'
 })
 // Targets are hot-updateable (ADR-018): a display the host learns about later

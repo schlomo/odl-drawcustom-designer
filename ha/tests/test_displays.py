@@ -52,6 +52,15 @@ def _ids(event: dict) -> list[str]:
     return [target["id"] for target in event["displays"]]
 
 
+def _unavailable(event: dict) -> dict[str, str]:
+    """Return the reason of every display that is listed as unavailable, by label."""
+    return {
+        target["label"]: target["unavailable"]
+        for target in event["displays"]
+        if "unavailable" in target
+    }
+
+
 @pytest.mark.usefixtures("companion")
 async def test_mono_bwr_bwry_panels_become_targets(
     hass: HomeAssistant,
@@ -125,22 +134,24 @@ async def test_non_admin_users_get_the_displays(
 
 
 @pytest.mark.usefixtures("companion")
-async def test_unloaded_stock_entries_are_not_targets(
+async def test_a_stock_entry_that_is_not_set_up_is_listed_as_unavailable(
     hass: HomeAssistant,
     add_stock_display: AddStockDisplay,
     hass_ws_client: WebSocketGenerator,
 ) -> None:
-    """Only LOADED stock entries can be sent to, so only they are offered; the rest is named."""
+    """Only LOADED stock entries can be sent to; the rest stays listed, with the reason."""
     kept = await add_stock_display(BWR)
     gone = await add_stock_display(MONO)
     assert await hass.config_entries.async_unload(gone.entry.entry_id)
     answer = await _displays(hass, hass_ws_client)
-    assert _ids(answer) == [kept.device_id]
-    (note,) = answer["notes"]
-    assert (note["label"], note["offered"]) == ("OpenDisplay Small Mono", False)
-    assert "not set it up" in note["reason"]
-    # Its device is still in Home Assistant, so the user can be led to it.
-    assert note["device_id"] == gone.device_id
+    assert answer["error"] is None
+    # Still the same target (its device id), still described from stock's cache.
+    assert _ids(answer) == [kept.device_id, gone.device_id]
+    (reason,) = _unavailable(answer).values()
+    assert _unavailable(answer) == {"OpenDisplay Small Mono": reason}
+    assert "not set it up" in reason
+    spec = answer["displays"][1]["display"]
+    assert (spec["pixelWidth"], spec["pixelHeight"]) == (MONO.width, MONO.height)
 
 
 @pytest.mark.usefixtures("companion")
@@ -156,36 +167,37 @@ async def test_a_disabled_stock_display_is_named_as_disabled(
     )
     await hass.async_block_till_done()
     answer = await _displays(hass, hass_ws_client)
-    assert answer["displays"] == []
-    (note,) = answer["notes"]
-    assert (note["offered"], note["reason"]) == (
-        False,
-        "it is disabled in Home Assistant",
-    )
+    assert _ids(answer) == [display.device_id]
+    assert _unavailable(answer) == {
+        "OpenDisplay Small Mono": "It is disabled in Home Assistant."
+    }
 
 
 @pytest.mark.usefixtures("companion")
-async def test_a_noted_display_without_a_device_names_none(
+async def test_an_unavailable_display_without_a_device_is_named_in_the_error(
     hass: HomeAssistant,
     add_stock_display: AddStockDisplay,
     hass_ws_client: WebSocketGenerator,
 ) -> None:
-    """A display Home Assistant has no device for is still named, with no device to open."""
+    """Without a device there is no target to list: the display is named, with both reasons."""
     display = await add_stock_display(MONO)
     assert await hass.config_entries.async_unload(display.entry.entry_id)
     dr.async_get(hass).async_remove_device(display.device_id)
     await hass.async_block_till_done()
-    (note,) = (await _displays(hass, hass_ws_client))["notes"]
-    assert (note["label"], note["device_id"]) == ("OpenDisplay Small Mono", None)
+    answer = await _displays(hass, hass_ws_client)
+    assert answer["displays"] == []
+    assert "OpenDisplay Small Mono" in answer["error"]
+    assert "not set it up" in answer["error"]
+    assert "no device" in answer["error"]
 
 
 @pytest.mark.usefixtures("companion")
-async def test_a_noted_display_keeps_its_name_and_device_without_the_bluetooth_connection(
+async def test_an_unavailable_display_keeps_its_name_and_device_without_the_bluetooth_connection(
     hass: HomeAssistant,
     add_stock_display: AddStockDisplay,
     hass_ws_client: WebSocketGenerator,
 ) -> None:
-    """The entry's only device names the display even when its address does not match."""
+    """The entry's only device is the display even when its address does not match."""
     display = await add_stock_display(MONO)
     assert await hass.config_entries.async_unload(display.entry.entry_id)
     dr.async_get(hass).async_update_device(
@@ -194,27 +206,34 @@ async def test_a_noted_display_keeps_its_name_and_device_without_the_bluetooth_c
         new_connections={(dr.CONNECTION_BLUETOOTH, "AA:BB:CC:DD:EE:F0")},
     )
     await hass.async_block_till_done()
-    (note,) = (await _displays(hass, hass_ws_client))["notes"]
-    assert (note["label"], note["device_id"]) == ("Hallway tag", display.device_id)
+    answer = await _displays(hass, hass_ws_client)
+    assert _ids(answer) == [display.device_id]
+    assert list(_unavailable(answer)) == ["Hallway tag"]
 
 
 @pytest.mark.usefixtures("companion")
-async def test_a_noted_display_with_several_devices_names_no_device(
+async def test_an_unavailable_display_with_several_unmatched_devices_is_named_in_the_error(
     hass: HomeAssistant,
     add_stock_display: AddStockDisplay,
     hass_ws_client: WebSocketGenerator,
 ) -> None:
-    """With more than one device for the entry there is no telling which is the display."""
+    """With more than one candidate there is no telling which device is the display."""
     display = await add_stock_display(MONO)
     assert await hass.config_entries.async_unload(display.entry.entry_id)
-    dr.async_get(hass).async_get_or_create(
+    registry = dr.async_get(hass)
+    registry.async_update_device(
+        display.device_id,
+        new_connections={(dr.CONNECTION_BLUETOOTH, "AA:BB:CC:DD:EE:F0")},
+    )
+    registry.async_get_or_create(
         config_entry_id=display.entry.entry_id,
         connections={(dr.CONNECTION_BLUETOOTH, "AA:BB:CC:DD:EE:F1")},
         name="Second device",
     )
     await hass.async_block_till_done()
-    (note,) = (await _displays(hass, hass_ws_client))["notes"]
-    assert (note["label"], note["device_id"]) == ("OpenDisplay Small Mono", None)
+    answer = await _displays(hass, hass_ws_client)
+    assert answer["displays"] == []
+    assert "OpenDisplay Small Mono" in answer["error"]
 
 
 @pytest.mark.usefixtures("companion")
@@ -233,7 +252,7 @@ async def test_an_ignored_stock_discovery_is_not_a_display(
     ).add_to_hass(hass)
     answer = await _displays(hass, hass_ws_client)
     assert _ids(answer) == [kept.device_id]
-    assert answer["notes"] == []
+    assert _unavailable(answer) == {}
 
 
 @pytest.mark.usefixtures("companion")
@@ -259,8 +278,8 @@ async def test_an_entry_that_cannot_be_judged_leaves_the_others_listed_and_named
 
     monkeypatch.setattr(stock, "not_offered_reason", failing_for_one)
     answer = await _displays(hass, hass_ws_client)
-    assert _ids(answer) == [kept.device_id]
-    assert [note["label"] for note in answer["notes"]] == ["OpenDisplay Small Mono"]
+    assert _ids(answer) == [kept.device_id, gone.device_id]
+    assert list(_unavailable(answer)) == ["OpenDisplay Small Mono"]
     assert "state exploded" in answer["error"]
     assert broken.entry.title in answer["error"]
 
@@ -278,7 +297,7 @@ async def test_only_a_stock_repair_that_blocks_sending_is_named(
     entry = display.entry
     client, result = await _subscribe(hass, hass_ws_client)
     assert result["success"], result
-    assert (await _next(client))["notes"] == []
+    assert _unavailable(await _next(client)) == {}
 
     repairs.async_update_esp_usb_move_issue(hass, entry, [("board", "Board")])
     await hass.async_block_till_done()
@@ -299,10 +318,10 @@ async def test_only_a_stock_repair_that_blocks_sending_is_named(
     # The first event since the subscription began is the blocking repair's:
     # the offer to move over USB caused none.
     blocked = await _next(client)
-    (note,) = blocked["notes"]
-    assert (note["label"], note["offered"]) == ("OpenDisplay Medium BWR", True)
-    assert "refuses to send" in note["reason"]
-    assert [note["device_id"]] == _ids(blocked)
+    assert _ids(blocked) == [display.device_id]
+    (reason,) = _unavailable(blocked).values()
+    assert list(_unavailable(blocked)) == ["OpenDisplay Medium BWR"]
+    assert "refuses to send" in reason
 
     # Stock asks whether the issue exists, so ignoring it changes nothing.
     ir.async_ignore_issue(
@@ -310,7 +329,7 @@ async def test_only_a_stock_repair_that_blocks_sending_is_named(
     )
     await hass.async_block_till_done()
     ir.async_delete_issue(hass, "opendisplay", repairs.settings_lost_issue_id(entry))
-    assert (await _next(client))["notes"] == []
+    assert _unavailable(await _next(client)) == {}
 
 
 @pytest.mark.usefixtures("companion")
@@ -433,12 +452,12 @@ async def test_a_stock_entry_loading_later_is_pushed(
 
 
 @pytest.mark.usefixtures("companion")
-async def test_an_unloaded_entry_disappears_and_a_data_change_is_pushed(
+async def test_an_unloaded_entry_turns_unavailable_and_a_data_change_is_pushed(
     hass: HomeAssistant,
     add_stock_display: AddStockDisplay,
     hass_ws_client: WebSocketGenerator,
 ) -> None:
-    """Unload removes the display; new cached data changes its spec."""
+    """Unload marks the display unavailable; new cached data changes a spec."""
     kept = await add_stock_display(BWR)
     gone = await add_stock_display(MONO)
     client, result = await _subscribe(hass, hass_ws_client)
@@ -446,8 +465,9 @@ async def test_an_unloaded_entry_disappears_and_a_data_change_is_pushed(
     assert sorted(_ids(await _next(client))) == sorted([kept.device_id, gone.device_id])
     assert await hass.config_entries.async_unload(gone.entry.entry_id)
     event = await _next(client)
-    while _ids(event) != [kept.device_id]:
+    while list(_unavailable(event)) != ["OpenDisplay Small Mono"]:
         event = await _next(client)
+    assert sorted(_ids(event)) == sorted([kept.device_id, gone.device_id])
 
     rotated = Panel(BWR.name, BWR.width, BWR.height, BWR.color_scheme, rotation=90)
     hass.config_entries.async_update_entry(

@@ -39,6 +39,7 @@ export type {
   HostTargetDetails,
   HostTargetDetailsHandler,
   HostTargetSelectedHandler,
+  HostTargetUnavailable,
   MountHandle,
   MountOptions,
 } from './types'

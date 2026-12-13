@@ -80,7 +80,19 @@
       </select>
       <button id="destroy">Destroy</button>
     </header>
+    <!-- What this host declares about its displays, so a missing control is
+         not mistaken for a broken one. -->
+    <p style="margin: 0.5rem 1rem">
+      Only the kitchen tag declares <code>details</code> (the button left of the lock in
+      "Display config"); the other displays deliberately declare none and get no button.
+      "Simulate display offline" also declares the kitchen tag <code>unavailable</code>, with a
+      reason the designer shows under its display picker.
+    </p>
     <div id="designer"></div>
+    <!-- Filled by onTargetDetails: its own box, so the request is not lost
+         in the selection log below. -->
+    <h2 style="margin: 1rem">Last display details request</h2>
+    <pre id="details-log" data-testid="details-log">(no details requested yet)</pre>
     <!-- Filled by onTargetSelected. No placeholder: this host mounts with one
          display, which the designer adopts before the first frame, so a
          "nothing selected yet" text could never be seen. -->

@@ -43,6 +43,11 @@ interface DisplayTargetSelectProps {
  * marked unavailable rather than switched away (maintainer ruling
  * 2026-08-16) — the remaining displays stay one pick away.
  *
+ * A target the host still lists but declares `unavailable` is marked the same
+ * way and stays selectable; while it is the selected one, the status box
+ * carries the host's reason instead of the generic text. One box, one place
+ * (maintainer ruling 2026-12-13).
+ *
  * A native `<select>` on purpose: its popup is browser chrome, so this adds no
  * floating layer that could need space outside the mount boundary (embed
  * invariant — an HA panel may give the mount zero room on any side).
@@ -63,6 +68,12 @@ export function DisplayTargetSelect({
     selectedTargetId != null &&
     !targets?.some((target) => target.id === selectedTargetId)
       ? selectedTargetId
+      : null
+
+  // The host's own word on the selected display, when it still lists it.
+  const unavailableReason =
+    locked && staleTargetId == null
+      ? (targets?.find((target) => target.id === selectedTargetId)?.unavailable?.reason ?? null)
       : null
 
   const value =
@@ -93,7 +104,7 @@ export function DisplayTargetSelect({
           ) : null}
           {targets?.map((target) => (
             <option key={target.id} value={`${TARGET_VALUE_PREFIX}${target.id}`}>
-              {target.label}
+              {target.unavailable ? `${target.label} (unavailable)` : target.label}
             </option>
           ))}
           <option value={VIRTUAL_DISPLAY_VALUE}>Virtual display</option>
@@ -106,6 +117,13 @@ export function DisplayTargetSelect({
             title: STALE_TARGET_STATUS_TITLE,
             summary: 'showing its last known display config — pick another display to switch',
           }}
+        />
+      ) : null}
+      {/* Same box, the host's words: it knows why, and whether the display
+          comes back, so the generic advice above does not apply. */}
+      {unavailableReason != null ? (
+        <StatusHint
+          message={{ severity: 'warning', title: unavailableReason, summary: unavailableReason }}
         />
       ) : null}
     </>

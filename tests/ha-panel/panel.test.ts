@@ -229,23 +229,51 @@ describe('odl-designer-panel', () => {
     expect(panel.shadowRoot!.querySelector<HTMLElement>('.error')!.textContent).toContain("entry 'X' has no data")
   })
 
-  it('names a display that is not offered, and one with an open repair, and clears it again', async () => {
+  it('hands a display’s reason to the designer with the display, and shows no banner of its own for it', async () => {
     const hass = fakeHass(async () => DISPLAYS)
     const panel = await connect(hass)
-    const notice = panel.shadowRoot!.querySelector<HTMLElement>('.notice')!
-    expect(notice.hidden).toBe(true)
+    const reason = 'OpenDisplay is waiting for the display to answer and retries by itself.'
+    hass.emitDisplays({
+      displays: [
+        { id: 'dev1', label: 'Kitchen', display: SPEC, unavailable: 'OpenDisplay has a repair open for it.' },
+        { id: 'dev2', label: 'Hall', display: SPEC, unavailable: reason },
+      ],
+      www_dir: '/config/www',
+      error: null,
+    })
+    expect(mounted.handle!.setTargets.mock.lastCall?.[0]).toEqual([
+      {
+        id: 'dev1',
+        label: 'Kitchen',
+        display: SPEC,
+        details: { label: 'Open device' },
+        unavailable: { reason: 'OpenDisplay has a repair open for it.' },
+      },
+      { id: 'dev2', label: 'Hall', display: SPEC, details: { label: 'Open device' }, unavailable: { reason } },
+    ])
+    expect(panel.shadowRoot!.querySelector<HTMLElement>('.notice')!.hidden).toBe(true)
+    expect(panel.shadowRoot!.querySelector<HTMLElement>('.error')!.hidden).toBe(true)
+    expect(panel.shadowRoot!.textContent).not.toContain('waiting for the display')
+  })
+
+  it('does not send to a display that is unavailable, and sends again once it is back', async () => {
+    const hass = fakeHass(async () => DISPLAYS)
+    await connect(hass)
+    const action = (id: string) =>
+      mounted.handle!.setActions.mock.lastCall?.[0].find((a: { id: string }) => a.id === id)
+    mounted.options!.onTargetSelected!('dev1')
+    expect(action('send').disabledReason).toBeUndefined()
+
     hass.emitDisplays({
       ...DISPLAYS,
-      notes: [
-        { label: 'Hall', offered: false, reason: 'OpenDisplay is waiting for the display to answer' },
-        { label: 'Kitchen', offered: true, reason: 'OpenDisplay has a repair open for it' },
-      ],
+      displays: [{ id: 'dev1', label: 'Kitchen', display: SPEC, unavailable: 'It is disabled in Home Assistant.' }],
     })
-    expect(notice.hidden).toBe(false)
-    expect(notice.textContent).toContain('Hall is not offered here now: OpenDisplay is waiting for the display to answer.')
-    expect(notice.textContent).toContain('Kitchen: OpenDisplay has a repair open for it.')
-    hass.emitDisplays({ ...DISPLAYS, notes: [] })
-    expect(notice.hidden).toBe(true)
+    expect(action('send').disabledReason).toBe('This display is not available now')
+    await mounted.options!.onAction!('send', PAYLOAD, CONTEXT)
+    await vi.waitFor(() => expect(hass.callService).not.toHaveBeenCalled())
+
+    hass.emitDisplays(DISPLAYS)
+    expect(action('send').disabledReason).toBeUndefined()
   })
 
   it('opens the selected display’s device page in a new tab, on this Home Assistant’s own origin', async () => {
@@ -255,27 +283,6 @@ describe('odl-designer-panel', () => {
     mounted.options!.onTargetDetails!('dev1')
     expect(open.mock.calls).toEqual([
       [`${window.location.origin}/config/devices/device/dev1`, '_blank', 'noopener'],
-    ])
-    open.mockRestore()
-  })
-
-  it('lets the user open the device of a noted display, when Home Assistant has one for it', async () => {
-    const open = vi.spyOn(window, 'open').mockReturnValue(null)
-    const hass = fakeHass(async () => DISPLAYS)
-    const panel = await connect(hass)
-    hass.emitDisplays({
-      ...DISPLAYS,
-      notes: [
-        { label: 'Hall', offered: false, reason: 'OpenDisplay is waiting for the display to answer', device_id: 'dev2' },
-        { label: 'Attic', offered: false, reason: 'OpenDisplay has not set it up', device_id: null },
-      ],
-    })
-    const buttons = [...panel.shadowRoot!.querySelectorAll<HTMLButtonElement>('.notice button')]
-    expect(buttons.map((button) => button.textContent)).toEqual(['Open device'])
-    expect(buttons[0]!.getAttribute('aria-label')).toBe('Open device: Hall')
-    buttons[0]!.click()
-    expect(open.mock.calls).toEqual([
-      [`${window.location.origin}/config/devices/device/dev2`, '_blank', 'noopener'],
     ])
     open.mockRestore()
   })

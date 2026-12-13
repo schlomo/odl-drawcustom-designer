@@ -32,10 +32,7 @@ import {
   SUBSCRIBE_DISPLAYS,
   errorMessage,
   type HomeAssistant,
-  OPEN_DEVICE_LABEL,
   devicePageUrl,
-  type DisplayNote,
-  displayNotes,
   targetsFrom,
   themeOf,
 } from './hostData.ts'
@@ -66,8 +63,6 @@ const CSS = `
 .error[hidden]{display:none}
 .notice{white-space:pre-line;padding:12px 16px;color:var(--secondary-text-color,#57534e);border-bottom:1px solid var(--divider-color,#e7e5e4)}
 .notice[hidden]{display:none}
-.notice button{margin-left:8px;padding:0;border:0;background:transparent;color:var(--primary-color,#03a9f4);font:inherit;text-decoration:underline;cursor:pointer}
-.notice button:focus-visible{outline:2px solid var(--primary-color,#03a9f4)}
 .topbar{display:flex;align-items:center;gap:8px;box-sizing:border-box;height:calc(48px + var(--safe-area-inset-top,env(safe-area-inset-top,0px)));padding:var(--safe-area-inset-top,env(safe-area-inset-top,0px)) 4px 0;flex:0 0 auto;border-bottom:1px solid var(--divider-color,#e7e5e4);background:var(--app-header-background-color,var(--primary-background-color,#fafaf9));color:var(--app-header-text-color,var(--primary-text-color,#1c1917));font-size:20px}
 .topbar[hidden]{display:none}
 .menu{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border:0;border-radius:50%;background:transparent;color:inherit;cursor:pointer}
@@ -82,6 +77,7 @@ export function parsePayload(text: string): unknown[] {
 }
 
 const SEND_ACTION = 'send'
+const UNAVAILABLE_SEND_REASON = 'This display is not available now'
 const COPY_ACTION = 'copy-action'
 const HOST_DATA_DEBOUNCE_MS = 250
 const HOST_DATA_MAX_WAIT_MS = 1000
@@ -105,6 +101,9 @@ export class OdlDesignerPanel extends HTMLElement {
   // The newest displays event of this connection; `null` before the first.
   private displays: DisplaysResult | null = null
   private displaySpecs = new Map<string, HostDisplaySpec>()
+  // The displays OpenDisplay cannot send to now. Why is the designer's to
+  // show, beside its display picker; here it only stops the send.
+  private unavailable = new Set<string>()
   private wwwDir: string | null = null
   private selectedTargetId: string | null = null
   private yamlValid = true
@@ -185,6 +184,7 @@ export class OdlDesignerPanel extends HTMLElement {
     this.watch(null)
     this.refusedUnder = null
     this.displays = null
+    this.unavailable = new Set()
     this.selectedTargetId = null
     this.yamlValid = true
     this.yamlErrorSummary = undefined
@@ -221,28 +221,6 @@ export class OdlDesignerPanel extends HTMLElement {
     if (!el) return
     el.textContent = message ?? ''
     el.hidden = message === null
-  }
-
-  /** One line per noted display, with a way to its device where it has one. */
-  private showNotes(notes: DisplayNote[]): void {
-    const el = this.shadowRoot?.querySelector<HTMLElement>('.notice')
-    if (!el) return
-    el.replaceChildren(
-      ...notes.map(({ label, text, deviceId }) => {
-        const line = document.createElement('div')
-        line.textContent = text
-        if (deviceId !== null) {
-          const button = document.createElement('button')
-          button.type = 'button'
-          button.textContent = OPEN_DEVICE_LABEL
-          button.setAttribute('aria-label', `${OPEN_DEVICE_LABEL}: ${label}`)
-          button.addEventListener('click', () => this.openDevice(deviceId))
-          line.append(button)
-        }
-        return line
-      }),
-    )
-    el.hidden = notes.length === 0
   }
 
   /**
@@ -325,7 +303,9 @@ export class OdlDesignerPanel extends HTMLElement {
     this.displays = event
     this.wwwDir = event.www_dir
     this.displaySpecs = new Map(event.displays.map((d) => [d.id, d.display]))
-    this.showNotes(displayNotes(event))
+    this.unavailable = new Set(event.displays.filter((d) => d.unavailable).map((d) => d.id))
+    // The wait for the first list is over.
+    this.showBanner('.notice', null)
     this.showError(event.error ? `${PANEL_TITLE} cannot read the OpenDisplay displays: ${event.error}` : null)
     if (this.handle) {
       this.handle.setTargets(targetsFrom(event))
@@ -358,7 +338,9 @@ export class OdlDesignerPanel extends HTMLElement {
         label: 'Send to display',
         icon: 'send',
         severity: 'caution',
-        disabledReason: this.sending ? 'Sending…' : blocked,
+        disabledReason: this.sending
+          ? 'Sending…'
+          : (blocked ?? (this.unavailable.has(this.selectedTargetId!) ? UNAVAILABLE_SEND_REASON : undefined)),
       },
     ]
   }
@@ -438,6 +420,7 @@ export class OdlDesignerPanel extends HTMLElement {
     this.sending = true
     this.pushActions()
     try {
+      if (context.targetId && this.unavailable.has(context.targetId)) throw new Error(UNAVAILABLE_SEND_REASON)
       const data = await this.prepareSend(payloadYaml, context)
       await hass.callService(SEND_DOMAIN, SEND_SERVICE, { ...data }, { device_id: data.device_id })
       this.notify(`Sent ${data.payload.length} element(s) at ${new Date().toLocaleTimeString()}`)

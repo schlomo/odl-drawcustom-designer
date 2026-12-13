@@ -158,33 +158,35 @@ as under "Updates") and restart.
 
 ## Using it
 
-- **Display** picker: lists every OpenDisplay display whose config entry is
-  loaded, and follows changes live: a display set up, reconfigured or
-  unloaded while the panel is open appears, updates or disappears without a
-  reload. A display OpenDisplay knows but has not set up is **named in a
-  notice with the reason** instead of just missing, for example
-  "… is not offered here now: OpenDisplay is waiting for the display to
-  answer and retries by itself". That is usual for a while after a firmware
-  update or a repair: OpenDisplay reloads the display and must reach it
-  again, which Home Assistant retries on a timer or as soon as Bluetooth
-  hears the display. The notice goes away and the display is offered once
-  that worked. A display is offered and named too while OpenDisplay has
-  one of the two repairs open for which it refuses to send (a firmware 3
-  display that cannot draw its panel yet, or a display that lost its
-  settings): finish it under **Settings → Repairs**. A display that is being
-  set up is named for that moment as well, so the notice can appear briefly
-  whenever OpenDisplay reloads a display. Until the first list arrives the panel says it is waiting for
-  it; a display that cannot be described (for example an unknown colour
-  scheme) is left out and named in a visible error, the others stay
-  usable. Picking one locks size and colours to that display; rotation stays
-  your choice. **Virtual display** is a free canvas.
+- **Display** picker: lists every OpenDisplay display Home Assistant knows,
+  and follows changes live: a display added, reconfigured or removed while
+  the panel is open appears, updates or disappears without a reload. A
+  display OpenDisplay cannot send to right now stays in the list, marked
+  **(unavailable)**. Pick it (or keep it picked) and the box under the
+  picker says why, for example "OpenDisplay is waiting for the display to
+  answer and retries by itself. This is usual after a firmware update or a
+  repair and while a battery display sleeps; it is available here as soon as
+  OpenDisplay has set it up." That box is the one place for this: there is
+  no separate banner. The design keeps the display's size and colours
+  meanwhile, **Send to display** is disabled, and the mark and the box go
+  away by themselves once OpenDisplay reaches the display again (Home
+  Assistant retries on a timer, or as soon as Bluetooth hears it). The same
+  goes for a display with one of the two repairs open for which OpenDisplay
+  refuses to send (a firmware 3 display that cannot draw its panel yet, or a
+  display that lost its settings): finish it under **Settings → Repairs**.
+  A display that is being set up is marked for that moment as well, so the
+  mark can appear briefly whenever OpenDisplay reloads a display. Display
+  preview is not available for a display OpenDisplay has not set up.
+  Until the first list arrives the panel says it is waiting for it; a
+  display that cannot be listed at all (for example an unknown colour
+  scheme, or no device in Home Assistant) is left out and named in a visible
+  error, the others stay usable. Picking a display locks size and colours to
+  it; rotation stays your choice. **Virtual display** is a free canvas.
 - **Open device**: while a display is picked, the button left of the lock in
   the **Display config** heading opens that display's device page in Home
   Assistant (battery, firmware, its entities, OpenDisplay's own settings) in
-  a **new browser tab**, so the design stays open as it is. A display named
-  in the notice has the same **Open device** link when Home Assistant has
-  exactly one device for it, which is where a display that is not offered
-  gets fixed.
+  a **new browser tab**, so the design stays open as it is. It is there for
+  an unavailable display too, which is where such a display gets fixed.
   There is no button on the Virtual display. The new tab is Home Assistant
   on the address you are already using; if you did not choose "Keep me
   logged in", Home Assistant asks you to log in again there.
@@ -493,9 +495,9 @@ procedure end to end on a live system.
 | "The designer fork is installed under the OpenDisplay name…" | The fork is installed; follow "Migrating from the designer fork" in order, and never "Delete and uninstall". |
 | "… is not available to non-administrator users" | The source is outside `/local/`, media and font folders; move it there or ask an administrator. |
 | Preview: "plot: you may not read the history of …" | Your user may not read that entity. |
-| Display list empty | No stock config entry is loaded (device asleep and never cached, or entry disabled). The notice names each such display and why. |
-| "… is not offered here now: OpenDisplay is waiting for the display to answer…" | OpenDisplay could not reach the display when it last (re)loaded it, typically after a firmware update or a repair. It retries by itself; waking the display or reloading the OpenDisplay entry speeds it up. The panel updates without a page reload. |
-| A display is still missing after the notice went away, until you reload the page | Not expected. Please report it with the Home Assistant log at **info** level for `homeassistant.config_entries` and **debug** for `custom_components.odl_designer`, and the browser console of the open panel. |
+| Display list empty | OpenDisplay has no display, or none that can be listed; a display that cannot be listed is named in the error above the designer. |
+| A display is marked **(unavailable)**: "OpenDisplay is waiting for the display to answer…" | OpenDisplay could not reach the display when it last (re)loaded it, typically after a firmware update or a repair. It retries by itself; waking the display or reloading the OpenDisplay entry speeds it up. The panel updates without a page reload. |
+| A display stays marked (unavailable), or missing, until you reload the page | Not expected, unless the companion was updated while this browser tab was open: reload the page once after every update (an open tab keeps running the old panel). Please report it with the Home Assistant log at **info** level for `homeassistant.config_entries` and **debug** for `custom_components.odl_designer`, and the browser console of the open panel. |
 | "OpenDisplay entry '…' has no data['cached_state']['config_tlv'] or ['config']" | Stock entry exists but has not cached the device's config yet (let stock connect to the device once), or a newer stock release changed its layout (report it). |
 | Preview: "font … not found …" | The font is in none of the font folders and is not built in; stock's send would fail on it too. |
 | Preview: "… is not allowed" | Add the directory/URL to `allowlist_external_dirs` / `allowlist_external_urls`. |

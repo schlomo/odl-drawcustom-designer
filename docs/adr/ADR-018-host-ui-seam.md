@@ -86,6 +86,42 @@ is a stable closure fixed at mount — required by any target that declares
   unlocked config, a stale selection or a target without `details` the button
   is not rendered. Standalone has no targets and is unchanged.
 
+Same amendment, second part (**unavailable targets**, maintainer ruling
+2026-12-13: "we shouldn't have multiple error places for the same things"). A
+display the host knows but cannot act on right now used to have two bad
+outcomes: the host dropped it from `targets`, so the designer's stale box
+advised "pick another display to switch" about a display that was about to
+come back, and the host explained the real reason in a banner of its own —
+two places for one fact, found on a live system. Now the host keeps the
+display in the list and declares `unavailable: { reason }` on it.
+
+- **Still the targets channel, and still a target.** One channel per concern:
+  no second list of "known but unusable" displays, no option, no handle
+  method. An unavailable target is listed (marked), selectable, adopts its
+  `display` spec, is auto-adopted when alone, round-trips its id and keeps
+  its `details`. `unavailable` changes presentation only, so every existing
+  rule of this seam holds for it unchanged. Selecting it applies its declared
+  spec rather than being impossible: the design for that display stays
+  correct while it is away, which is the case that prompted the ruling (a
+  firmware update with the designer open).
+- **One box.** The status box under the picker is the single place for "this
+  display is not usable now". It carries the host's `reason` verbatim when the
+  selected target declares one, and the designer's generic text only for the
+  state the designer derives itself — a selected target *missing* from the
+  list (keep-and-mark-stale), about which the host said nothing. The two are
+  exclusive by construction: a target is either in the list or not.
+- **Stale is unchanged, and is now the fallback.** Keep-and-mark-stale still
+  holds (derived, never stored; no id handed back for a display the host no
+  longer offers). `unavailable` is its informed counterpart: same mark in the
+  picker, the host's words in the box, and the id still reported because the
+  host still offers it.
+- **The designer disables nothing.** Refusing to act on an unavailable target
+  stays host-side (`disabledReason`), like every other meaning an action has
+  (`HostActionButtons` stays free of action-specific behaviour): only the
+  host knows which of its actions need the display to be reachable.
+- **The reason is host text**, plain, required, shown as-is — the same
+  carve-out as `details.label` and `hostOwnsAssets`'s `hint`.
+
 **Executed at 2.0** ([issue #121](https://github.com/schlomo/odl-drawcustom-designer/issues/121)):
 every "at 2.0" clause below has shipped as one `feat!:` cut — the targets seam
 subsumed the `capabilities`/`setCapabilities`/`lock` channel (a one-element

@@ -33,32 +33,16 @@ export interface HomeAssistant {
  * subscription: the current displays, or why there are none (`error`).
  */
 export interface DisplaysResult {
-  displays: { id: string; label: string; display: HostDisplaySpec }[]
+  displays: {
+    id: string
+    label: string
+    display: HostDisplaySpec
+    /** Why OpenDisplay cannot send to this display now; absent when it can. */
+    unavailable?: string | null
+  }[]
   www_dir: string
+  /** What is wrong beyond a single listed display: the list, or a display that cannot be listed. */
   error?: string | null
-  /**
-   * What the user should know about single displays: one OpenDisplay has not
-   * set up (`offered: false`, so it is not in `displays`), or one that is
-   * offered while OpenDisplay has a repair open for it.
-   */
-  notes?: { label: string; offered: boolean; reason: string; device_id?: string | null }[]
-}
-
-export interface DisplayNote {
-  /** The display's name, for telling the notes' controls apart. */
-  label: string
-  text: string
-  /** The display's Home Assistant device, when it has one. */
-  deviceId: string | null
-}
-
-/** The notes as the panel shows them, one line per display. */
-export function displayNotes(result: DisplaysResult): DisplayNote[] {
-  return (result.notes ?? []).map(({ label, offered, reason, device_id }) => ({
-    label,
-    text: offered ? `${label}: ${reason}.` : `${label} is not offered here now: ${reason}.`,
-    deviceId: device_id || null,
-  }))
 }
 
 export const SUBSCRIBE_DISPLAYS = 'odl_designer/subscribe_displays'
@@ -67,11 +51,12 @@ export const OPEN_DEVICE_LABEL = 'Open device'
 
 /** A display's id is its Home Assistant device id, so every display has a device page. */
 export function targetsFrom(result: DisplaysResult): HostTarget[] {
-  return result.displays.map(({ id, label, display }) => ({
+  return result.displays.map(({ id, label, display, unavailable }) => ({
     id,
     label,
     display,
     details: { label: OPEN_DEVICE_LABEL },
+    ...(unavailable ? { unavailable: { reason: unavailable } } : {}),
   }))
 }
 

@@ -1,4 +1,10 @@
-import type { HostDisplaySpec, HostTarget, HostTargetDetails, HostTargetDetailsHandler } from './types'
+import type {
+  HostDisplaySpec,
+  HostTarget,
+  HostTargetDetails,
+  HostTargetDetailsHandler,
+  HostTargetUnavailable,
+} from './types'
 
 /** Shared empty list: a targets-free designer allocates nothing per render. */
 export const NO_HOST_TARGETS: readonly HostTarget[] = Object.freeze([])
@@ -84,6 +90,18 @@ function copyDetails(value: unknown, where: string): HostTargetDetails | undefin
   return Object.freeze({ label })
 }
 
+/** Frozen copy of a target's `unavailable` declaration; `undefined` when it has none. */
+function copyUnavailable(value: unknown, where: string): HostTargetUnavailable | undefined {
+  if (value === undefined) {
+    return undefined
+  }
+  if (value == null || typeof value !== 'object' || Array.isArray(value)) {
+    fail(`${where} needs unavailable as an object (got ${JSON.stringify(value)})`)
+  }
+  const reason = requireText((value as HostTargetUnavailable).reason, 'unavailable reason', where)
+  return Object.freeze({ reason })
+}
+
 /**
  * Validate and copy a host-pushed target list (issue #106, ADR-018).
  *
@@ -119,11 +137,13 @@ export function normalizeHostTargets(targets: readonly HostTarget[]): readonly H
 
     const where = `target ${JSON.stringify(id)}`
     const details = copyDetails(target.details, where)
+    const unavailable = copyUnavailable(target.unavailable, where)
     return Object.freeze({
       id,
       label: requireText(target.label, 'label', where),
       display: copyDisplaySpec(target.display, where),
       ...(details ? { details } : {}),
+      ...(unavailable ? { unavailable } : {}),
     })
   })
 
@@ -209,6 +229,7 @@ export function hostTargetsEqual(a: readonly HostTarget[], b: readonly HostTarge
       target.id === other.id &&
       target.label === other.label &&
       target.details?.label === other.details?.label &&
+      target.unavailable?.reason === other.unavailable?.reason &&
       displaySpecEqual(target.display, other.display)
     )
   })

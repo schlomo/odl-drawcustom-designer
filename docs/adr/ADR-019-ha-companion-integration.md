@@ -529,7 +529,10 @@ the display leaving and returning in the tests, on the old code as well.
    The panel shows the notes in its notice banner. Notes are part of the
    subscription event, so they appear and clear without a reload; the
    subscription also listens to the repair issue registry for stock's
-   issues.
+   issues. *(Superseded the same day by "one place for a display's reason"
+   below: the reasons are still produced for exactly these displays, but
+   travel on the target as `unavailable`; there is no `notes` field and no
+   notice banner for them.)*
 2. **Still the cache, not `entry.runtime_data.device_config`** (proposed in
    PR 210). For a LOADED entry the two agree: stock writes the cache after
    every live setup, and the contract test compares the companion's preview
@@ -579,20 +582,13 @@ libraries.
 ## Amendment 2026-12-13: open the display's device
 
 While a display is picked, the designer's display-config header has a button
-that opens that display's device page in Home Assistant; a display named in
-the panel's notice has the same link when it has a device (maintainer ruling
-on placement: left of the lock, not a toolbar action).
+that opens that display's device page in Home Assistant (maintainer ruling on
+placement: left of the lock, not a toolbar action). A display stock cannot
+send to now is a target too (next amendment), so it has the same button.
 
-- **No new data for the picker.** A target's `id` already is the id of the
-  stock entry's device in the device registry (the panel sends to it), so the
-  panel builds `/config/devices/device/<id>` from it. Only the notes gained a
-  field, `device_id`. An offered display's note carries its target id. A
-  not-offered display is named as before (the first name any of its entry's
-  devices has, else the entry title) and gets a `device_id` only when the
-  entry has **exactly one** device, with or without the Bluetooth connection
-  stock gives it: such an entry may be one stock never finished setting up,
-  so its note does not depend on stock's device layout, and with several
-  devices or none it names no device rather than guess.
+- **No new data.** A target's `id` already is the id of the stock entry's
+  device in the device registry (the panel sends to it), so the panel builds
+  `/config/devices/device/<id>` from it.
 - **Embed side:** `HostTarget.details` + `onTargetDetails` (ADR-018,
   amendment 2026-12-13). The label "Open device" is the panel's; the designer
   has no such word.
@@ -622,3 +618,61 @@ Assistant's loader, and not a version any release has — read from GitHub's
 assembling and the zipping use. A release (`APP_VERSION` = `X.Y.Z`) ignores
 it. On a pull request run the Python legs therefore load the integration at
 that version. User steps: docs/ha-companion.md, "Testing a pull request".
+
+## Amendment 2026-12-13: one place for a display's reason
+
+**Observation** (real hardware, the release with the notes banner): a
+display's firmware was updated with the designer open. The display left the
+picker and came back without a page reload, as designed. While it was away
+the designer's own box under the Display select read "Display no longer
+available … pick another display to switch", and no notes banner was seen.
+
+**The missing banner could not be reproduced.** The server side produces the
+note in this very sequence (`test_stock_contract.py`, real stock against the
+simulated display), and the released panel, loaded in a browser and fed that
+event, shows the banner above the designer. What fits the observation, and
+is not proven: a browser tab that was open across the companion's update
+keeps the old panel class (a custom element cannot be redefined without a
+page reload, and Home Assistant's frontend reconnects after a restart
+without one), and the old panel ignores `notes`. The banner was also plain
+grey text above the designer's header. Either way the design was wrong: two
+places said two different things about one display.
+
+**Maintainer ruling:** "We shouldn't have multiple error places for the same
+things." The reason a display is not usable belongs in the box beside the
+Display select.
+
+**Decisions.**
+
+1. **Every stock display the companion can describe is a target**, set up or
+   not. One stock cannot send to now carries the reason as `unavailable`
+   (`stock.not_offered_reason`, or the blocking-repair reason for a set-up
+   display); the panel passes it on as `HostTarget.unavailable` (ADR-018,
+   same-day amendment). The designer marks it in the picker and shows the
+   reason in its one box when it is the selected display. The `notes` field
+   and the panel's notice banner for it are gone; the panel's notice only
+   says that the first list has not arrived yet.
+2. **A display that is not set up is described from stock's cache**, like any
+   other (`stock.display_config` reads the config entry's data, which
+   outlives an unload), so it keeps its size and palette in the designer
+   while it is away, and the user's selection never goes stale over a
+   firmware update. Its device is the one with the entry's Bluetooth
+   address; for an entry that is not set up, the entry's only device counts
+   too. Its `id` is therefore the same device id before, during and after.
+3. **What cannot be a target is named in `error`**: no readable config, or no
+   identifiable device (none, or several without the address). This is the
+   panel's error banner, as it already was for a set-up display that cannot
+   be described; for an entry that is also not set up, the text carries that
+   reason as well. It is the one per-display text left outside the designer,
+   because such a display has no entry in the picker to attach it to.
+4. **Sending stays refused by the panel**: Send is disabled ("This display is
+   not available now") for an unavailable display and the handler refuses it
+   too; stock would refuse anyway. Copy action YAML stays enabled — the
+   action is valid for when the display is back. Display preview of a display
+   stock has not set up is refused by the render endpoint
+   (`stock.entry_for_device` accepts loaded entries only, as `drawcustom`
+   does); a display with an open repair previews as before.
+5. **The contract in its new form** (`test_stock_contract.py`): every stock
+   display is listed; every display stock's dry run fails for says why; a
+   target without `unavailable` is one stock draws on, and for it the preview
+   is stock's frame.

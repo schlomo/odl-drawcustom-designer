@@ -9,14 +9,14 @@ display), or stock opens or closes a repair issue. Building the list never
 fails as a whole: a display that cannot be described is left out and named in
 the event's `error`.
 
-No stock display is ever left out without a word: one that stock has not set
-up (yet) is named in the event's `notes` with the reason, and so is one that
-is offered while stock has a repair open for it.
+No stock display is ever left out without a word. One stock cannot send to
+now (not set up yet, or a repair open that stock refuses to send for) is a
+target like the others and carries the reason as `unavailable`: the designer
+shows it beside the display picker, the one place for it. Only a display that
+cannot be a target at all (no readable config, no device) is named in `error`.
 
 A display's `id` is the id of its device in Home Assistant's device registry:
-the panel sends to it and opens its device page with it. A note carries the
-same id as `device_id`; for a display that is not offered, only when its entry
-has exactly one device, else `None`.
+the panel sends to it and opens its device page with it.
 """
 
 from __future__ import annotations
@@ -42,9 +42,9 @@ from .const import DOMAIN
 _LOGGER = logging.getLogger(__name__)
 
 
-OPEN_REPAIR_NOTE = (
+OPEN_REPAIR_REASON = (
     "OpenDisplay has a repair open for it under Settings > Repairs and refuses "
-    "to send to it until the repair is done"
+    "to send to it until the repair is done."
 )
 
 
@@ -52,71 +52,65 @@ def _by_label(item: dict[str, Any]) -> str:
     return item["label"].casefold()
 
 
-def _not_offered_note(
-    hass: HomeAssistant, entry: ConfigEntry, reason: str
-) -> dict[str, Any]:
-    """Return the note for a display stock has not set up, named as the user knows it.
+def _device(hass: HomeAssistant, entry: ConfigEntry, *, set_up: bool) -> dr.DeviceEntry:
+    """Return the device that is the display of `entry`.
 
-    Nothing here relies on how stock describes the device: the name is the
-    first one any of the entry's devices has, and the device is named only
-    when the entry has exactly one, so it cannot be the wrong one.
+    For an entry stock has not set up, its only device counts as well: it may
+    not carry the Bluetooth connection yet. With several devices or none there
+    is no telling, and the entry cannot be a target.
     """
-    devices = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
-    names = (device.name_by_user or device.name for device in devices)
-    return {
-        "label": next(filter(None, names), entry.title),
-        "offered": False,
-        "reason": reason,
-        "device_id": devices[0].id if len(devices) == 1 else None,
-    }
+    try:
+        return stock.device_for_entry(hass, entry)
+    except stock.StockLayoutError:
+        devices = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+        if set_up or len(devices) != 1:
+            raise
+        return devices[0]
 
 
 async def async_list_displays(
     hass: HomeAssistant,
-) -> tuple[list[dict[str, Any]], dict[str, str], list[dict[str, Any]]]:
-    """Return the stock displays as designer targets, the ones that failed, and notes.
+) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    """Return the stock displays as designer targets, and the ones that failed.
 
-    One display that cannot be described never hides the others: it is left
-    out, and its problem is returned keyed by its config entry id. The notes
-    name every display that is not offered because stock has not set it up,
-    and every offered one that stock has a repair open for.
+    A display stock cannot send to now is a target like the others, with the
+    reason as `unavailable`. One display that cannot be described never hides
+    the others: it is left out, and its problem is returned keyed by its
+    config entry id.
     """
     targets = []
     problems: dict[str, str] = {}
-    notes: list[dict[str, Any]] = []
     for entry in stock.entries(hass):
+        reason: str | None = None
         try:
-            if (reason := stock.not_offered_reason(entry)) is not None:
-                notes.append(_not_offered_note(hass, entry, reason))
-                continue
+            reason = stock.not_offered_reason(entry)
             config = stock.display_config(entry)
-            device = stock.device_for_entry(hass, entry)
+            device = _device(hass, entry, set_up=reason is None)
             spec = await async_display_spec(hass, config.displays[0])
-            blocked = stock.send_is_blocked_by_repair(hass, entry)
+            if reason is None and stock.send_is_blocked_by_repair(hass, entry):
+                reason = OPEN_REPAIR_REASON
         except stock.StockLayoutError as err:
-            problems[entry.entry_id] = str(err)
-            continue
+            problem = str(err)
         except Exception as err:
             _LOGGER.debug(
                 "Stock entry %s cannot be shown", entry.entry_id, exc_info=True
             )
-            problems[entry.entry_id] = (
+            problem = (
                 f"OpenDisplay entry '{entry.title}' cannot be shown: "
                 f"{type(err).__name__}: {err}"
             )
+        else:
+            target = {
+                "id": device.id,
+                "label": device.name_by_user or device.name or entry.title,
+                "display": spec,
+            }
+            if reason is not None:
+                target["unavailable"] = reason
+            targets.append(target)
             continue
-        label = device.name_by_user or device.name or entry.title
-        targets.append({"id": device.id, "label": label, "display": spec})
-        if blocked:
-            notes.append(
-                {
-                    "label": label,
-                    "offered": True,
-                    "reason": OPEN_REPAIR_NOTE,
-                    "device_id": device.id,
-                }
-            )
-    return sorted(targets, key=_by_label), problems, sorted(notes, key=_by_label)
+        problems[entry.entry_id] = problem if reason is None else f"{problem}. {reason}"
+    return sorted(targets, key=_by_label), problems
 
 
 async def async_displays_message(
@@ -124,17 +118,16 @@ async def async_displays_message(
 ) -> tuple[dict[str, Any], dict[str, str]]:
     """Return one displays event, and its problems keyed by config entry id."""
     try:
-        displays, problems, notes = await async_list_displays(hass)
+        displays, problems = await async_list_displays(hass)
     except Exception as err:
         _LOGGER.debug("Cannot list the OpenDisplay displays", exc_info=True)
-        displays, notes = [], []
+        displays = []
         problems = {"": f"cannot list the displays: {type(err).__name__}: {err}"}
     message = {
         "displays": displays,
         # For expanding /local/ in what the panel sends to drawcustom.
         "www_dir": hass.config.path("www"),
         "error": "; ".join(problems.values()) or None,
-        "notes": notes,
     }
     return message, problems
 

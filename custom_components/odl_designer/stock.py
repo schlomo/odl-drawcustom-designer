@@ -138,7 +138,9 @@ def entries(hass: HomeAssistant) -> list[ConfigEntry]:
 
 
 def not_offered_reason(entry: ConfigEntry) -> str | None:
-    """Return why the display of `entry` cannot be a target now; None when it is set up.
+    """Return why the display of `entry` cannot be sent to now; None when it is set up.
+
+    Full sentences: the panel shows them as they are.
 
     Stock sets a display up by talking to it. After a firmware update or a
     repair it reloads the entry, and a display that is restarting, redrawing
@@ -148,22 +150,23 @@ def not_offered_reason(entry: ConfigEntry) -> str | None:
     if entry.state is ConfigEntryState.LOADED:
         return None
     if entry.disabled_by is not None:
-        return "it is disabled in Home Assistant"
+        return "It is disabled in Home Assistant."
     detail = f" ({entry.reason})" if entry.reason else ""
     if entry.state is ConfigEntryState.SETUP_RETRY:
         return (
             "OpenDisplay is waiting for the display to answer and retries by "
             f"itself{detail}. This is usual after a firmware update or a repair "
-            "and while a battery display sleeps; it is offered here as soon as "
-            "OpenDisplay has set it up"
+            "and while a battery display sleeps; it is available here as soon as "
+            "OpenDisplay has set it up."
         )
     if entry.state is ConfigEntryState.SETUP_IN_PROGRESS:
         return (
-            "OpenDisplay is setting it up; it is offered here as soon as that is done"
+            "OpenDisplay is setting it up; it is available here as soon as that is "
+            "done."
         )
     return (
         f"OpenDisplay has not set it up (state: {entry.state.value}){detail}; "
-        "see Settings > Devices & services > OpenDisplay"
+        "see Settings > Devices & services > OpenDisplay."
     )
 
 
