@@ -199,6 +199,7 @@ would otherwise surface only in CI or at release time — see
 
 - The **`checks`** job is the merge gate: lint, `test:ci` (vitest), build, Playwright, JUnit check-run publishing.
 - **`ha-companion`** (build:ha, lint:ha, both pytest legs) and **`ha-validate`** (hassfest, HACS action with **nothing in `ignore`** — the catalog accepts no ignores; [`docs/marketplace.md`](docs/marketplace.md)) gate the companion integration (ADR-019). The HACS action step runs only for **same-repo** PRs: on `pull_request` it validates the PR's head repository, so on a fork it would judge the fork's description/issues/topics; hassfest runs for forks too. Do not drop that `if:`. Whether these jobs are *required* checks is branch-protection config, a maintainer setting — and they are the only thing keeping an integration that fails its Python tests out of a release (the release job stays Node-only). Requiring `ha-validate` is fork-safe because the job still succeeds there (hassfest only).
+- The **`ha-companion`** job uploads the integration zip it built and tested as the artifact `odl_designer-pr-<n>` (version `0.0.0+pr.<n>`), for trying a pull request on a real Home Assistant — [`docs/ha-companion.md`](docs/ha-companion.md#testing-a-pull-request).
 - The **`preview`** job is deliberately build+deploy only — do **not** re-add lint/test there (a red-tests PR still gets a preview; `checks` is what blocks merge).
 - Fork PRs run with a read-only token: check-run publishing (`dorny/test-reporter`) is skipped there; inline annotations and artifacts still work.
 

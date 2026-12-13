@@ -7,6 +7,7 @@ import {
   cacheToken,
   INTEGRATION_SOURCE,
   manifestVersion,
+  manifestVersionFromEnv,
   versionLibraryImport,
 } from '../../tools/assembleHaIntegration'
 import { buildIntegrationZip } from '../../tools/haIntegrationZip'
@@ -33,8 +34,8 @@ function builds(panelSource = 'import { mount } from "./odl-drawcustom-designer.
   return { root, distLibDir, panelDir, outRoot: join(root, 'dist-ha') }
 }
 
-function assemble(appVersion: string, input = builds()) {
-  const outDir = assembleHaIntegration({ repoRoot: REPO_ROOT, appVersion, ...input })
+function assemble(version: string, input = builds()) {
+  const outDir = assembleHaIntegration({ repoRoot: REPO_ROOT, version, ...input })
   return { outDir, input }
 }
 
@@ -58,6 +59,15 @@ describe('assembleHaIntegration', () => {
     expect(readFileSync(join(outDir, 'frontend/odl-designer-panel.js'), 'utf8')).toContain(
       `from "./odl-drawcustom-designer.js?v=${build.token}"`,
     )
+  })
+
+  it('stamps a pull request build so it can be told from a release once installed', () => {
+    const { outDir, input } = assemble('0.0.0+pr.213')
+    expect(JSON.parse(readFileSync(join(outDir, 'manifest.json'), 'utf8')).version).toBe('0.0.0+pr.213')
+    expect(JSON.parse(readFileSync(join(outDir, 'frontend/build.json'), 'utf8')).version).toBe('0.0.0+pr.213')
+    expect(() =>
+      buildIntegrationZip({ integrationDir: outDir, outDir: input.outRoot, version: '0.0.0+pr.213' }),
+    ).not.toThrow()
   })
 
   it('is deterministic: the same inputs give the same bytes', () => {
@@ -96,6 +106,20 @@ describe('manifestVersion', () => {
     expect(manifestVersion('3.4.5')).toBe('3.4.5')
     expect(manifestVersion('0.0.0-dev')).toBe('0.0.0')
     expect(() => manifestVersion('v3.4.5')).toThrow(/not a release version/)
+  })
+
+  it('names the pull request in a non-release build, and never touches a release', () => {
+    expect(manifestVersion('0.0.0-dev', 213)).toBe('0.0.0+pr.213')
+    expect(manifestVersion('3.4.5', 213)).toBe('3.4.5')
+  })
+})
+
+describe('manifestVersionFromEnv', () => {
+  it('reads the release version and the pull request from the environment it is given', () => {
+    expect(manifestVersionFromEnv({})).toBe('0.0.0')
+    expect(manifestVersionFromEnv({ GITHUB_REF_NAME: '213/merge' })).toBe('0.0.0+pr.213')
+    expect(manifestVersionFromEnv({ GITHUB_REF_NAME: 'main' })).toBe('0.0.0')
+    expect(manifestVersionFromEnv({ APP_VERSION: '3.4.5', GITHUB_REF_NAME: '213/merge' })).toBe('3.4.5')
   })
 })
 

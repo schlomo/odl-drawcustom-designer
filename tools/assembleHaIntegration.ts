@@ -2,6 +2,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } fr
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { buildThirdPartyMarkdown } from './thirdPartyNotices.ts'
+import { resolveGitPrNumber } from './gitRevision.ts'
 import { DEV_APP_VERSION, resolveAppVersion } from './version.ts'
 
 /**
@@ -17,8 +18,10 @@ import { DEV_APP_VERSION, resolveAppVersion } from './version.ts'
  * of the two JS modules, stamped into the panel's library import and into
  * `frontend/build.json` (read by the integration for the panel's `?v=`), so
  * a browser never mixes a cached old library with a new panel. The manifest
- * `version` is stamped to the release version (APP_VERSION) — the committed
- * manifest keeps a loader-valid `0.0.0`.
+ * `version` is stamped to the release version (APP_VERSION); a pull request
+ * build names its pull request (`0.0.0+pr.<n>`), so a hand-installed one can
+ * be told from a release in Home Assistant. The committed manifest keeps a
+ * loader-valid `0.0.0`.
  */
 
 export const INTEGRATION_SOURCE = 'custom_components/odl_designer'
@@ -33,19 +36,36 @@ export interface AssembleHaOptions {
   distLibDir: string
   panelDir: string
   outRoot: string
-  /** APP_VERSION as tools/version.ts resolves it. */
-  appVersion: string
+  /** The manifest version to stamp ({@link manifestVersion}). */
+  version: string
 }
 
 /**
  * The manifest version for an APP_VERSION: a release (`X.Y.Z`) stamps
- * itself, a non-release build (`0.0.0-dev`) the loader-valid `0.0.0`;
- * anything else is a broken pipeline input and fails.
+ * itself, whatever else is set. A non-release build (`0.0.0-dev`) gets the
+ * loader-valid `0.0.0`, with the pull request it was built for as SemVer
+ * build metadata (`0.0.0+pr.213`) when there is one. Anything else is a
+ * broken pipeline input and fails.
  */
-export function manifestVersion(appVersion: string): string {
-  if (appVersion === DEV_APP_VERSION) return '0.0.0'
+export function manifestVersion(appVersion: string, pullRequest?: number): string {
+  if (appVersion === DEV_APP_VERSION) {
+    return pullRequest === undefined ? '0.0.0' : `0.0.0+pr.${pullRequest}`
+  }
   if (RELEASE_VERSION.test(appVersion)) return appVersion
   throw new Error(`APP_VERSION ${JSON.stringify(appVersion)} is not a release version (X.Y.Z)`)
+}
+
+/**
+ * The manifest version of the build this environment describes:
+ * `APP_VERSION` from the release pipeline, and on a pull request run GitHub's
+ * own `GITHUB_REF_NAME` (`<n>/merge`). Assembling and zipping both read it
+ * here, so they cannot disagree.
+ */
+export function manifestVersionFromEnv(env: Record<string, string | undefined>): string {
+  return manifestVersion(
+    resolveAppVersion({ envVersion: env.APP_VERSION }),
+    resolveGitPrNumber({ githubRefName: env.GITHUB_REF_NAME }),
+  )
 }
 
 export function cacheToken(library: Uint8Array, panel: Uint8Array): string {
@@ -95,7 +115,7 @@ export function assembleHaIntegration(options: AssembleHaOptions): string {
   mkdirSync(frontendDir, { recursive: true })
   writeFileSync(join(frontendDir, LIBRARY_FILE), library)
   writeFileSync(join(frontendDir, PANEL_FILE), versionLibraryImport(panel.toString('utf8'), token))
-  const version = manifestVersion(options.appVersion)
+  const { version } = options
   writeFileSync(join(frontendDir, 'build.json'), `${JSON.stringify({ token, version }, null, 2)}\n`)
 
   const manifestPath = join(outDir, 'manifest.json')
@@ -113,7 +133,7 @@ if (import.meta.main) {
     distLibDir: 'dist-lib',
     panelDir: 'dist-ha-panel',
     outRoot: OUTPUT_ROOT,
-    appVersion: resolveAppVersion({ envVersion: process.env.APP_VERSION }),
+    version: manifestVersionFromEnv(process.env),
   })
   console.log(`Assembled the Home Assistant integration at ${outDir}`)
 }

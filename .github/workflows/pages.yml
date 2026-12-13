@@ -139,6 +139,18 @@ jobs:
       - run: npm run test:ha
       - run: npm run test:ha:min
 
+      # The built integration, for trying this pull request on a real Home
+      # Assistant (docs/ha-companion.md, "Testing a pull request").
+      - name: Upload the integration zip
+        uses: actions/upload-artifact@v7
+        with:
+          name: odl_designer-pr-${{ github.event.number }}
+          path: dist-ha/odl_designer.zip
+          if-no-files-found: error
+          retention-days: 14
+          # A re-run reuses the name: keep the newest attempt's zip.
+          overwrite: true
+
   # Home Assistant's own validators for the integration. hassfest reads the
   # source tree's manifest; the HACS action runs every check with nothing
   # ignored -- the catalog accepts no ignores (docs/marketplace.md).
