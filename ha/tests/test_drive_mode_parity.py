@@ -20,7 +20,7 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er
 from opendisplay import ColorScheme, GlobalConfig, Rotation, preview_image
 from opendisplay.protocol import serialize_config
 from packaging.version import Version
-from PIL import Image
+from PIL import Image, ImageChops
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.typing import ClientSessionGenerator
@@ -179,9 +179,14 @@ async def test_a_send_that_names_no_drive_mode_would_not_match(
     stock_frames: list[Image.Image],
 ) -> None:
     """Why the panel names one: stock dithers an unnamed call for the selected mode."""
-    _, preview = await render(
+    status, preview = await render(
         await hass_client(), {"device_id": display_in_mono_mode, "payload": PAYLOAD}
     )
+    assert status == 200, preview
     sent = await _sent_frame(hass, display_in_mono_mode, stock_frames)
-    with pytest.raises(AssertionError):
-        _assert_same(preview, sent)
+    assert sent.size == preview.size
+    differing = ImageChops.difference(preview.convert("RGB"), sent.convert("RGB"))
+    assert differing.getbbox() is not None
+    # The mono mode has no red: the preview's red circle is where they differ.
+    assert (255, 0, 0) in {colour for _, colour in preview.convert("RGB").getcolors()}
+    assert (255, 0, 0) not in {colour for _, colour in sent.convert("RGB").getcolors()}

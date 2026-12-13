@@ -103,10 +103,16 @@ export async function ensureStockIntegration(
 
 export type ResolveUrl = (url: string) => Promise<string>
 
-async function resolveUrl(url: string): Promise<string> {
+/** Where `url` ends up after its redirects. */
+export async function resolveUrl(url: string): Promise<string> {
   const response = await fetch(url)
   if (!response.ok) throw new Error(`GET ${url} answered HTTP ${response.status}`)
   return response.url
+}
+
+/** Upstream tagged `v3.0.1` once and `3.0.2` next: the same version scheme. */
+function withoutTagPrefix(tag: string): string {
+  return tag.replace(/^v(?=\d)/, '')
 }
 
 /** The version of upstream's latest release: the one a new user installs. */
@@ -114,7 +120,7 @@ export async function latestStockVersion(resolve: ResolveUrl = resolveUrl): Prom
   const resolved = await resolve(STOCK_LATEST_URL)
   const version = /\/releases\/tag\/([^/?#]+)$/.exec(resolved)?.[1]
   if (!version) throw new Error(`${STOCK_LATEST_URL} led to ${resolved}, which names no release`)
-  return version
+  return withoutTagPrefix(version)
 }
 
 /** What to do about a pin that is not upstream's latest release, or null when it is. */
@@ -123,20 +129,30 @@ export async function stockPinDrift(
   resolve: ResolveUrl = resolveUrl,
 ): Promise<string | null> {
   const latest = await latestStockVersion(resolve)
-  if (latest === release.version) return null
+  if (latest === withoutTagPrefix(release.version)) return null
   return (
     `stock OpenDisplay ${latest} is the latest release, but the companion is tested against ` +
     `${release.version}: bump STOCK_RELEASE in tools/haStock.ts (docs/ha-companion.md, "Following stock releases")`
   )
 }
 
-if (import.meta.main && process.argv.includes('--check-latest')) {
-  const drift = await stockPinDrift()
+/** `--check-latest`: report on the pin and return the process exit code. */
+export async function checkLatest(
+  release: StockRelease = STOCK_RELEASE,
+  resolve: ResolveUrl = resolveUrl,
+  report: Pick<Console, 'log' | 'error'> = console,
+): Promise<number> {
+  const drift = await stockPinDrift(release, resolve)
   if (drift) {
-    console.error(drift)
-    process.exit(1)
+    report.error(drift)
+    return 1
   }
-  console.log(`Stock OpenDisplay ${STOCK_RELEASE.version} is the latest release`)
+  report.log(`Stock OpenDisplay ${release.version} is the latest release`)
+  return 0
+}
+
+if (import.meta.main && process.argv.includes('--check-latest')) {
+  process.exitCode = await checkLatest()
 } else if (import.meta.main) {
   const root = await ensureStockIntegration(STOCK_CACHE_DIR)
   console.log(`Stock OpenDisplay ${STOCK_RELEASE.version} ready at ${root}`)

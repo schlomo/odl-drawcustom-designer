@@ -171,14 +171,53 @@ async def test_both_stock_cache_layouts_are_read(
 ) -> None:
     """Stock 4.0.0 cached config JSON, 4.0.1 and later cache the config bytes."""
     display = await add_stock_display(BWR)
-    rotated = Panel(BWR.name, BWR.width, BWR.height, BWR.color_scheme, rotation=90)
+    # Nothing of the panel the entry was set up with: every value is read anew.
+    other = Panel(BWR.name, BWRY.width, BWRY.height, BWRY.color_scheme, rotation=90)
     hass.config_entries.async_update_entry(
-        display.entry, data={"cached_state": layout(rotated)}
+        display.entry, data={"cached_state": layout(other)}
     )
     answer = await _displays(hass, hass_ws_client)
     assert answer["error"] is None
     (target,) = answer["displays"]
-    assert target["display"]["rotationDegrees"] == 90
+    spec = target["display"]
+    assert spec["rotationDegrees"] == 90
+    assert (spec["pixelWidth"], spec["pixelHeight"]) == (BWRY.width, BWRY.height)
+    assert spec["colorScheme"] == ColorScheme.BWRY.value
+
+
+_VALID_TLV = cached_state(BWR)["config_tlv"]
+
+
+@pytest.mark.usefixtures("companion")
+@pytest.mark.parametrize(
+    "config_tlv",
+    [
+        pytest.param("not hex", id="non-hex string"),
+        pytest.param(_VALID_TLV[: len(_VALID_TLV) // 4 * 2], id="truncated bytes"),
+        pytest.param(_VALID_TLV[:5], id="odd number of hex digits"),
+        pytest.param(1234, id="number"),
+        pytest.param(None, id="null"),
+        pytest.param(["ab"], id="list"),
+        pytest.param("", id="empty string"),
+    ],
+)
+async def test_an_unreadable_cached_config_is_an_error_naming_the_entry(
+    hass: HomeAssistant,
+    add_stock_display: AddStockDisplay,
+    hass_ws_client: WebSocketGenerator,
+    config_tlv: object,
+) -> None:
+    """Cached config bytes py-opendisplay cannot read are reported, never a guessed display."""
+    readable = await add_stock_display(MONO)
+    broken = await add_stock_display(BWR)
+    hass.config_entries.async_update_entry(
+        broken.entry,
+        data={"cached_state": cached_state(BWR) | {"config_tlv": config_tlv}},
+    )
+    answer = await _displays(hass, hass_ws_client)
+    assert _ids(answer) == [readable.device_id]
+    assert "OpenDisplay entry 'OpenDisplay Medium BWR' has" in answer["error"]
+    assert "OpenDisplay Small Mono" not in answer["error"]
 
 
 async def test_displays_refused_while_companion_not_loaded(

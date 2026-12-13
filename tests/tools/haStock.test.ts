@@ -3,7 +3,15 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ensureStockIntegration, sha256Hex, stockPinDrift, type StockRelease } from '../../tools/haStock'
+import {
+  checkLatest,
+  ensureStockIntegration,
+  resolveUrl,
+  sha256Hex,
+  STOCK_LATEST_URL,
+  stockPinDrift,
+  type StockRelease,
+} from '../../tools/haStock'
 
 // The stock integration the Python tests run against is a pinned release:
 // verified by sha256 before extraction, idempotent, never silently replaced.
@@ -82,8 +90,50 @@ describe('stockPinDrift', () => {
     expect(drift).toContain('tools/haStock.ts')
   })
 
+  it('reads a v-prefixed upstream tag as the same version, as upstream has tagged both ways', async () => {
+    expect(await stockPinDrift(pinned, latestIs('v4.3.0'))).toBeNull()
+    expect(await stockPinDrift(pinned, latestIs('v4.4.0'))).toContain('4.4.0 is the latest release')
+  })
+
   it('fails loudly when upstream has no latest release to compare with', async () => {
     const noRelease = async () => 'https://github.com/OpenDisplay/Home_Assistant_Integration/releases'
     await expect(stockPinDrift(pinned, noRelease)).rejects.toThrow(/names no release/)
+  })
+})
+
+describe('checkLatest (--check-latest)', () => {
+  const pinned: StockRelease = { version: '4.3.0', url: 'https://example/stock.zip', sha256: '' }
+  const latestIs = (version: string) => async () =>
+    `https://github.com/OpenDisplay/Home_Assistant_Integration/releases/tag/${version}`
+
+  it('exits 0 and says so while the pin is the latest release', async () => {
+    const report = { log: vi.fn(), error: vi.fn() }
+    expect(await checkLatest(pinned, latestIs('4.3.0'), report)).toBe(0)
+    expect(report.log).toHaveBeenCalledWith('Stock OpenDisplay 4.3.0 is the latest release')
+    expect(report.error).not.toHaveBeenCalled()
+  })
+
+  it('exits 1 with the bump instruction on stderr once upstream is newer', async () => {
+    const report = { log: vi.fn(), error: vi.fn() }
+    expect(await checkLatest(pinned, latestIs('4.4.0'), report)).toBe(1)
+    expect(report.error).toHaveBeenCalledWith(expect.stringContaining('4.4.0'))
+    expect(report.log).not.toHaveBeenCalled()
+  })
+})
+
+describe('resolveUrl', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('answers where the redirects of the latest-release URL lead', async () => {
+    const landed = 'https://github.com/OpenDisplay/Home_Assistant_Integration/releases/tag/4.3.0'
+    const fetchStub = vi.fn(async () => ({ ok: true, status: 200, url: landed }))
+    vi.stubGlobal('fetch', fetchStub)
+    expect(await resolveUrl(STOCK_LATEST_URL)).toBe(landed)
+    expect(fetchStub).toHaveBeenCalledWith(STOCK_LATEST_URL)
+  })
+
+  it('fails naming the URL and the status when upstream does not answer', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 503, url: STOCK_LATEST_URL })))
+    await expect(resolveUrl(STOCK_LATEST_URL)).rejects.toThrow(`GET ${STOCK_LATEST_URL} answered HTTP 503`)
   })
 })
