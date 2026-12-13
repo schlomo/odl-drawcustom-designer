@@ -9006,7 +9006,7 @@ function ie(e) {
 	return `${S}-${e}`;
 }
 // src/core/buildInfo.ts
-var ae = /* @__PURE__ */ new Set(["dev", "test"]), O = "fix/companion-firmware3-displays", k = "38d7dbc", oe = "c34a38b", se = "0.0.0-dev", A = /^\d+\.\d+\.\d+$/;
+var ae = /* @__PURE__ */ new Set(["dev", "test"]), O = "fix/companion-firmware3-displays", k = "c0b047b", oe = "282bc97", se = "0.0.0-dev", A = /^\d+\.\d+\.\d+$/;
 function ce(e) {
 	return A.test(e);
 }
