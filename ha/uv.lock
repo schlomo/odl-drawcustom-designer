@@ -1813,6 +1813,18 @@ wheels = [
 ]
 
 [[package]]
+name = "nrf-ota"
+version = "0.6.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "bleak" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/9a/28/9a3d494c92ea07315f309e919b853492f946898a11633a4d88f052964823/nrf_ota-0.6.0.tar.gz", hash = "sha256:86dc1d01b5048590498b3d4a55fb72c6ed9fd1404c0fa79d7eae278b0932bd1c", size = 86057, upload-time = "2026-12-09T23:19:28.588Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/3e/07/cd7b301864c7216ae186d12aa613e01b30544e469e98cdcd6bcf9e2ac9d2/nrf_ota-0.6.0-py3-none-any.whl", hash = "sha256:3a1a8ca3fadcbc72b73aaebc928475032ac46a549ec57be6a8e9d8c6f2ab114c", size = 27386, upload-time = "2026-12-09T23:19:27.284Z" },
+]
+
+[[package]]
 name = "numpy"
 version = "2.5.5"
 source = { registry = "https://pypi.org/simple" }
@@ -1868,8 +1880,9 @@ name = "odl-designer-homeassistant"
 version = "0.0.0"
 source = { virtual = "." }
 dependencies = [
+    { name = "epaper-dithering" },
     { name = "odl-renderer" },
-    { name = "py-opendisplay", extra = ["silabs-ota"] },
+    { name = "py-opendisplay", extra = ["silabs-ota", "usb"] },
     { name = "silabs-ble-ota" },
 ]
 
@@ -1891,8 +1904,9 @@ min-ha = [
 
 [package.metadata]
 requires-dist = [
-    { name = "odl-renderer", specifier = "==0.5.15" },
-    { name = "py-opendisplay", extras = ["silabs-ota"], specifier = "==8.9.1" },
+    { name = "epaper-dithering", specifier = "==7.1.0" },
+    { name = "odl-renderer", specifier = "==0.5.17" },
+    { name = "py-opendisplay", extras = ["silabs-ota", "usb"], specifier = "==8.16.0" },
     { name = "silabs-ble-ota", specifier = "==0.1.0" },
 ]
 
@@ -1914,17 +1928,17 @@ min-ha = [
 
 [[package]]
 name = "odl-renderer"
-version = "0.5.15"
+version = "0.5.17"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
     { name = "pillow" },
+    { name = "python-resize-image" },
     { name = "qrcode", extra = ["pil"] },
-    { name = "resize-image" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/1f/55/e0a1acb8213c9ea2c56addd1120d2ee8cd23396dd44455605f45ad1a18fb/odl_renderer-0.5.15.tar.gz", hash = "sha256:c5b0f96ea1603c386cfa54633ee13bfacdda061303acbb56c167d55cd40861c6", size = 1128401, upload-time = "2026-10-13T14:07:46.439Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/72/52/084a52a57a42bbed47c343fb02c4bf04112bccdfaf9c6c85c769df57ec5a/odl_renderer-0.5.17.tar.gz", hash = "sha256:29fec62c7e7fadac7d9c0b1c30424cec183eee3d5762e54c548c88842b68886f", size = 1224221, upload-time = "2026-12-06T12:27:49.191Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d7/04/1c9411dc1590a0f19ee91ade49795ad98206126c88dd6854bb66f19cd288/odl_renderer-0.5.15-py3-none-any.whl", hash = "sha256:066d9df0ee50206a39ce919f0ecf1540df51db106d035eed96331529296879ab", size = 878608, upload-time = "2026-10-13T14:07:44.689Z" },
+    { url = "https://files.pythonhosted.org/packages/4f/71/23639fdf2562c7f6995a63344efeb518bb31c96591ecafa107d5212f6d96/odl_renderer-0.5.17-py3-none-any.whl", hash = "sha256:a5629a401233d03fa2ec92972e771b55172859ec2ddedee6d71cbab3ff441244", size = 903363, upload-time = "2026-12-06T12:27:47.536Z" },
 ]
 
 [[package]]
@@ -2154,7 +2168,7 @@ wheels = [
 
 [[package]]
 name = "py-opendisplay"
-version = "8.9.1"
+version = "8.16.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "bleak" },
@@ -2164,14 +2178,18 @@ dependencies = [
     { name = "numpy" },
     { name = "pillow" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/b1/5a/b48b20fef7dfb5594efdfdd64d4e81cc75e45467f3902dd7868387476e58/py_opendisplay-8.9.1.tar.gz", hash = "sha256:204d05051f6ae846673982e933e212f5e7ba7cdde08e475411d678a5be669ac9", size = 884955, upload-time = "2026-12-05T14:03:24.086Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/67/01/199f34d2667e7d9f828123e09e13e7f07ebcb4515351faff62168aa6942a/py_opendisplay-8.16.0.tar.gz", hash = "sha256:c6bcba0c062a4f87cb9004dc25b3b2f86ce62109bdd60d986b8eb10cbb3cb2ce", size = 935854, upload-time = "2026-12-13T15:47:37.56Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/65/7a/89e03a31b978ab1d3a3b9480de8230b6698d116b4bad05b09e87cbc3ef9a/py_opendisplay-8.9.1-py3-none-any.whl", hash = "sha256:182dad29dcc3c7085573d2bed278b39d815b880d2960b322297fcb7f02c27529", size = 411839, upload-time = "2026-12-05T14:03:22.341Z" },
+    { url = "https://files.pythonhosted.org/packages/5c/3d/ca3043fd959567014cae1e46eba6dd6f481722cf8e71df92b7ba2a74c13d/py_opendisplay-8.16.0-py3-none-any.whl", hash = "sha256:50ac0d3758b3bfecbec0685451765553dc6dcac365957a324b154ad9796fdeff", size = 419862, upload-time = "2026-12-13T15:47:36.138Z" },
 ]
 
 [package.optional-dependencies]
 silabs-ota = [
     { name = "silabs-ble-ota" },
+]
+usb = [
+    { name = "nrf-ota" },
+    { name = "serialx" },
 ]
 
 [[package]]
@@ -2813,16 +2831,6 @@ sdist = { url = "https://files.pythonhosted.org/packages/92/32/587625f91f9a0a3d8
 wheels = [
     { url = "https://files.pythonhosted.org/packages/97/ec/889fbc557727da0c34a33850950310240f2040f3b1955175fdb2b36a8910/requests_mock-1.12.1-py2.py3-none-any.whl", hash = "sha256:b1e37054004cdd5e56c84454cc7df12b25f90f382159087f4b6915aaeef39563", size = 27695, upload-time = "2024-03-29T03:54:27.64Z" },
 ]
-
-[[package]]
-name = "resize-image"
-version = "0.4.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "pillow" },
-    { name = "python-resize-image" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/d5/50/706da00af43892c7a9291710b3917441f616389a6ba9f9695d11161ea5d6/resize-image-0.4.0.tar.gz", hash = "sha256:9e526fc8a49429434b7257817eb347df02a1d10f7bf9df256886b93ce9bb21e3", size = 1970, upload-time = "2020-09-09T05:24:23.982Z" }
 
 [[package]]
 name = "respx"

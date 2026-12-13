@@ -7,6 +7,8 @@ open while Home Assistant is still setting stock up).
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
@@ -16,7 +18,7 @@ from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.typing import MockHAClientWebSocket, WebSocketGenerator
 
 from .conftest import AddStockDisplay
-from .displays import BWR, BWRY, MONO, Panel, cached_state
+from .displays import BWR, BWRY, MONO, Panel, cached_state, cached_state_4_0_0
 
 
 async def _subscribe(
@@ -140,6 +142,43 @@ async def test_unexpected_stock_layout_fails_loudly_naming_the_entry(
     assert answer["displays"] == []
     assert "OpenDisplay Medium BWR" in answer["error"]
     assert "cached_state" in answer["error"]
+
+
+@pytest.mark.usefixtures("companion")
+async def test_an_entry_stock_4_0_0_wrote_is_a_target_after_updating_stock(
+    hass: HomeAssistant,
+    add_stock_display: AddStockDisplay,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """Whatever the pinned stock release makes of a 4.0.0 entry, its display is listed."""
+    display = await add_stock_display(
+        Panel("Kept", 296, 128, ColorScheme.BWR, rotation=90), written_by_4_0_0=True
+    )
+    answer = await _displays(hass, hass_ws_client)
+    assert answer["error"] is None
+    (target,) = answer["displays"]
+    assert target["id"] == display.device_id
+    assert target["display"]["rotationDegrees"] == 90
+
+
+@pytest.mark.usefixtures("companion")
+@pytest.mark.parametrize("layout", [cached_state, cached_state_4_0_0])
+async def test_both_stock_cache_layouts_are_read(
+    hass: HomeAssistant,
+    add_stock_display: AddStockDisplay,
+    hass_ws_client: WebSocketGenerator,
+    layout: Callable[[Panel], dict],
+) -> None:
+    """Stock 4.0.0 cached config JSON, 4.0.1 and later cache the config bytes."""
+    display = await add_stock_display(BWR)
+    rotated = Panel(BWR.name, BWR.width, BWR.height, BWR.color_scheme, rotation=90)
+    hass.config_entries.async_update_entry(
+        display.entry, data={"cached_state": layout(rotated)}
+    )
+    answer = await _displays(hass, hass_ws_client)
+    assert answer["error"] is None
+    (target,) = answer["displays"]
+    assert target["display"]["rotationDegrees"] == 90
 
 
 async def test_displays_refused_while_companion_not_loaded(

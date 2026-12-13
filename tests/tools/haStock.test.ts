@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ensureStockIntegration, sha256Hex, type StockRelease } from '../../tools/haStock'
+import { ensureStockIntegration, sha256Hex, stockPinDrift, type StockRelease } from '../../tools/haStock'
 
 // The stock integration the Python tests run against is a pinned release:
 // verified by sha256 before extraction, idempotent, never silently replaced.
@@ -61,5 +61,29 @@ describe('ensureStockIntegration', () => {
     const fetchImpl = vi.fn(async () => zip)
     await ensureStockIntegration(cache, release, fetchImpl)
     expect(fetchImpl).toHaveBeenCalledOnce()
+  })
+})
+
+// The pin has to follow upstream: the Marketplace installs the latest stock
+// release, so a pin behind it means CI tests something users do not get.
+describe('stockPinDrift', () => {
+  const pinned: StockRelease = { version: '4.3.0', url: 'https://example/stock.zip', sha256: '' }
+  const latestIs = (version: string) => async () =>
+    `https://github.com/OpenDisplay/Home_Assistant_Integration/releases/tag/${version}`
+
+  it('is silent while the pin is the latest upstream release', async () => {
+    expect(await stockPinDrift(pinned, latestIs('4.3.0'))).toBeNull()
+  })
+
+  it('names both versions and the file to change once upstream released', async () => {
+    const drift = await stockPinDrift(pinned, latestIs('4.4.0'))
+    expect(drift).toContain('4.4.0')
+    expect(drift).toContain('4.3.0')
+    expect(drift).toContain('tools/haStock.ts')
+  })
+
+  it('fails loudly when upstream has no latest release to compare with', async () => {
+    const noRelease = async () => 'https://github.com/OpenDisplay/Home_Assistant_Integration/releases'
+    await expect(stockPinDrift(pinned, noRelease)).rejects.toThrow(/names no release/)
   })
 })

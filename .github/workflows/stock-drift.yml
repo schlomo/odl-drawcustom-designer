@@ -1,0 +1,35 @@
+# Is the stock OpenDisplay release the companion is tested against still the
+# one users install? (ADR-019, docs/ha-companion.md "Following stock releases")
+#
+# The Home Assistant companion (custom_components/odl_designer) reads private
+# state of the stock OpenDisplay integration, and its tests run against ONE
+# pinned stock release (tools/haStock.ts). The Marketplace installs upstream's
+# latest. This job fails while the two differ, so a new upstream release is
+# noticed the day it appears instead of by a user. It tests nothing itself:
+# bumping the pin in a pull request is what runs the tests (pages.yml,
+# `ha-companion`).
+#
+# Thin CI (AGENTS.md): the comparison lives in tools/haStock.ts
+# (tests/tools/haStock.test.ts) and runs the same on a laptop:
+# `npm run ha:stock:latest`.
+name: Stock OpenDisplay pin
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pin-is-latest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - run: npm run ha:stock:latest

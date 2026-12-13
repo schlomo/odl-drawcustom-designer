@@ -1,6 +1,6 @@
 """A font the preview cannot find is an error naming it, as stock's send fails.
 
-Stock 4.0.0's `drawcustom` lets odl-renderer search its font folders and then
+Stock's `drawcustom` lets odl-renderer search its font folders and then
 the renderer's built-in fonts; a name found nowhere raises, so the send
 fails. The preview must fail the same way and say which font is missing,
 without exposing server paths.

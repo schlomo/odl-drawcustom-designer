@@ -35,9 +35,10 @@ Facts that shaped the design (measured, not assumed):
   missing, and the translated "stock missing" abort would be unreachable.
 - Stock publishes **no API for its displays**. The only source of a display's
   geometry, colour scheme and measured palette is the private
-  `entry.data["cached_state"]["config"]` that stock writes for its own
-  sleepy-device cache.
-- Stock's `drawcustom` defaults (4.0.0, `services.py`): background `white`,
+  device config that stock writes into `entry.data["cached_state"]` for its
+  own sleepy-device cache (`config` JSON in 4.0.0, `config_tlv` bytes since
+  4.0.1; [amendment](#amendment-2026-12-13-stock-430)).
+- Stock's `drawcustom` defaults (4.0.0 through 4.3.0, `services.py`): background `white`,
   dither `burkes` (names only), `refine_dithering: false`,
   `measured_palette: true`, `tone_compression` absent = off. A `dry-run`
   dispatches `SIGNAL_IMAGE_UPDATED` and overwrites the entity picture — it is
@@ -93,8 +94,8 @@ Facts that shaped the design (measured, not assumed):
 
 All knowledge of stock's private state lives in
 [`custom_components/odl_designer/stock.py`](../../custom_components/odl_designer/stock.py)
-and nowhere else: the domain/version floor, the `cached_state.config` key path
-(parsed with py-opendisplay's own `config_from_json`), the device ↔ entry
+and nowhere else: the domain/version floor, the `cached_state` key paths of the device config
+(parsed with py-opendisplay's own parsers), the device ↔ entry
 mapping (device registry → bluetooth MAC → stock entry by unique id), and the
 LOADED-entry filter. Any surprise raises `StockLayoutError` naming the entry
 title and the missing key — never a guessed display. Tests run it against
@@ -164,7 +165,8 @@ py-opendisplay colour scheme of the colour mode the user picked
 ### Sending goes through stock's public action
 
 `opendisplay.drawcustom` with `device_id`, names-only `dither`, empty tone =
-tone compression off, `refresh_type: full`. The panel never speaks to devices.
+tone compression off, `refresh_type: full`, `drive_mode: default`
+([amendment](#amendment-2026-12-13-stock-430)). The panel never speaks to devices.
 "Copy action YAML" produces the same call data as YAML.
 
 ### `/local/` and allowlists
@@ -394,3 +396,53 @@ PR 1 left the release pipeline unchanged; PR 2 added the install channel:
   entity, couples preview to a device being reachable.
 - **Python `requirements` in the manifest** — rejected: would let the
   companion pull a different py-opendisplay than stock and break it.
+
+## Amendment 2026-12-13: stock 4.3.0
+
+The companion was built against stock 4.0.0. Five stock releases followed in
+five days (4.0.1 to 4.3.0) and the pin did not move, so CI tested a release
+no new user installs. Measured by moving the pin to each release and running
+the whole suite:
+
+- **4.0.1 moved the cached device config** from `cached_state["config"]`
+  (config JSON) to `cached_state["config_tlv"]` (the config bytes, hex) and
+  migrates entries at setup (config entry minor version 2). Beside 4.0.1 and
+  later the companion listed no display: the designed loud failure
+  (`StockLayoutError` naming the entry), and a broken product. `stock.py`
+  now reads both layouts, newest first; an entry holds exactly one.
+- **4.2.0 added drive modes.** A firmware 3 display that declares modes gets
+  a "Display mode" select; `drawcustom` without `drive_mode` is prepared by
+  `prepare_drive_mode` for the selected mode, with that mode's colour scheme.
+  Measured with a BWR panel declaring a mono mode: the frame stock prepares
+  differs from the preview. Decision: the panel's call carries
+  `drive_mode: default`, which forces the ordinary upload the preview
+  renders (`ha/tests/test_drive_mode_parity.py`). 4.0.0 to 4.1.1 drop the
+  unknown key (`extra=vol.REMOVE_EXTRA`; `test_send_e2e.py` passed against
+  each). Rejected for now: mirroring the selected mode in the preview. It
+  needs the mode's palette on the designer canvas too, which is a feature,
+  and it would read `entry.runtime_data`, a second piece of private state.
+- Nothing else the companion touches changed: the `drawcustom` defaults, the
+  dither vocabulary, `_prepare_frame`, the device/entry mapping and the font
+  directories are the same in 4.0.0 and 4.3.0 (the parity tests pass
+  unchanged against all six releases).
+
+**Supported range stays 4.0.0 and later.** All six releases pass the suite
+with the libraries a new install resolves today (py-opendisplay 8.16.0,
+odl-renderer 0.5.17), and 4.0.0 also with its original ones (8.9.1,
+0.5.15). Only the pinned release is re-tested on every pull request; the
+older ones are a recorded one-time result
+([docs/ha-companion.md](../ha-companion.md#following-stock-releases)).
+
+**The pin follows upstream's latest release.** `npm run ha:stock:latest`
+(`tools/haStock.ts --check-latest`, tested) fails while the two differ, and
+`.github/workflows/stock-drift.yml` runs it daily. It only reports; bumping
+the pin in a pull request is what runs the tests. The test libraries
+(`ha/pyproject.toml`) are pinned to what the pinned release's requirements
+resolve to for a new install.
+
+Not built, proposed: telling the user in Home Assistant when the installed
+stock is newer than the release this companion was tested with (the tested
+version would be stamped into `frontend/build.json` at assembly and compared
+at setup, as a log warning or a repair issue). The two failure modes above
+are loud (empty display list with an error) or bounded (`drive_mode:
+default`), so it was left for a maintainer decision.

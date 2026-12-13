@@ -15,7 +15,10 @@ the release zip: [`releasing.md`](releasing.md#home-assistant-integration-zip).
 
 - Home Assistant **2026.11.0** or newer (tested on 2026.11.0 and 2026.12.0).
 - The **custom** OpenDisplay integration, version **4.0.0** or newer, with at
-  least one display set up.
+  least one display set up. Every change is tested with **4.3.0**, the
+  release the Marketplace installs; see
+  [Following stock releases](#following-stock-releases) for 4.0.0 to 4.2.0
+  and for releases newer than that.
 
 Home Assistant also ships a *built-in* integration called OpenDisplay. That
 one sends pre-rendered images only and has no `drawcustom` action; the
@@ -191,8 +194,10 @@ the same zip a release attaches, versioned `0.0.0` for a local build.)
 
 Stock has no public API for "which displays exist and what can they show".
 The companion reads the device description that stock itself caches in each
-of its config entries (`cached_state` → `config`), parsed with the same
-library stock uses. Only config entries that are **loaded** count.
+of its config entries, parsed with the same library stock uses: the config
+bytes in `cached_state` → `config_tlv` (stock 4.0.1 and later), or the
+config JSON in `cached_state` → `config` (stock 4.0.0). Only config entries
+that are **loaded** count.
 
 All of this lives in one module (`custom_components/odl_designer/stock.py`)
 and is tested against the real stock release this repository pins. If a
@@ -200,11 +205,58 @@ future stock release changes that private layout, the display list fails
 with an error naming the config entry and the missing part — it does not
 guess. Sending is unaffected, since it uses stock's public action.
 
+## Following stock releases
+
+The companion's tests run against **one** stock release, pinned in
+`tools/haStock.ts` (version, download URL, sha256): the latest one, because
+that is what the Marketplace installs. Currently **4.3.0**.
+
+| Stock | Status |
+|-------|--------|
+| 4.3.0 | Tested on every pull request (both Home Assistant legs). |
+| 4.0.0, 4.0.1, 4.1.0, 4.1.1, 4.2.0 | Supported. The whole test suite passed against each of them once (2026-12-13), with the libraries a new install gets (py-opendisplay 8.16.0) and, for 4.0.0, also with the ones it first shipped with (8.9.1). Not re-run automatically. |
+| Newer than the pin | Not tested yet. Nothing stops you; the two things that can break are listed below. |
+| Older than 4.0.0 | Refused when you add ODL Designer. |
+
+What a stock release can change under the companion, and what you would see:
+
+- **Where it caches the device config.** 4.0.1 moved it (`config` JSON to
+  `config_tlv` bytes). A layout the companion does not know empties the
+  display list with an error naming the entry; nothing is guessed.
+- **What `drawcustom` does with a call.** 4.2.0 added drive modes: a
+  firmware 3 display can offer a "Display mode" select, and a call that
+  names no `drive_mode` is dithered for the selected mode. The preview
+  renders the ordinary upload, so Send and "Copy action YAML" always carry
+  `drive_mode: default` (releases before 4.2.0 ignore the key). A new
+  option of that kind would make the display differ from the preview until
+  the companion knows it.
+
+A scheduled job (`.github/workflows/stock-drift.yml`, `npm run
+ha:stock:latest`) fails on the day upstream's latest release is no longer
+the pinned one. To follow it:
+
+1. Set `STOCK_RELEASE` in `tools/haStock.ts` to the new version, its
+   `opendisplay.zip` URL and the zip's sha256 (`shasum -a 256`).
+2. Set the libraries in `ha/pyproject.toml` to what the new release's
+   `manifest.json` `requirements` make a new install resolve to, then
+   `uv lock --directory ha`.
+3. `npm run build:ha && npm run test:ha && npm run test:ha:min`. A failure
+   in `test_displays.py` is the cache layout (`stock.py`); in
+   `test_send_parity.py`, `test_rotation_parity.py`,
+   `test_drive_mode_parity.py` or `test_send_e2e.py` it is the send.
+4. Read the release's `services.py` diff for new `drawcustom` options and
+   anything that picks a default per device: the tests above only catch a
+   difference they already know how to provoke.
+5. Update the table above.
+
+To check an older release again, point the pin at it and run the same
+commands; the fixtures store entries the way the pinned release does.
+
 ## Limits
 
 - Display discovery depends on stock's private cache layout (above).
-- The preview is deliberately stricter than stock 4.0.0's send, which
-  reads any file or URL the payload names. So a payload can send but not
+- The preview is deliberately stricter than stock's send (4.0.0 through
+  4.3.0), which reads any file or URL the payload names. So a payload can send but not
   preview when it uses:
   - a file outside `allowlist_external_dirs` or a URL outside
     `allowlist_external_urls` (administrators too);
@@ -221,6 +273,11 @@ guess. Sending is unaffected, since it uses stock's public action.
   the same browser share it: with the panel open in two tabs, the last edit
   in either one is what a reload brings back.
 - Only `drawcustom` sends are supported; the built-in `upload_image` is not.
+- A display's drive modes (stock 4.2.0 and later, firmware 3 devices: the
+  "Display mode" select, e.g. a 16-colour mode) are not used: the designer
+  always sends on the ordinary upload (`drive_mode: default`), because that
+  is what it can preview. To send a design in another drive mode, copy the
+  action YAML and change `drive_mode` there.
 
 ## Migrating from the designer fork
 
@@ -255,7 +312,7 @@ here.
 | "… is not available to non-administrator users" | The source is outside `/local/`, media and font folders; move it there or ask an administrator. |
 | Preview: "plot: you may not read the history of …" | Your user may not read that entity. |
 | Display list empty | No stock config entry is loaded (device asleep and never cached, or entry disabled). |
-| "OpenDisplay entry '…' has no data['cached_state']['config']" | Stock entry exists but has not cached the device's config yet (let stock connect to the device once), or a newer stock release changed its layout (report it). |
+| "OpenDisplay entry '…' has no data['cached_state']['config_tlv'] or ['config']" | Stock entry exists but has not cached the device's config yet (let stock connect to the device once), or a newer stock release changed its layout (report it). |
 | Preview: "font … not found …" | The font is in none of the font folders and is not built in; stock's send would fail on it too. |
 | Preview: "… is not allowed" | Add the directory/URL to `allowlist_external_dirs` / `allowlist_external_urls`. |
 | Setup fails "… has no assembled panel" | The source tree was copied instead of `dist-ha/…` or the release zip. |

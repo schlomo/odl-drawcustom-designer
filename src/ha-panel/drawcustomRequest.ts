@@ -79,6 +79,15 @@ export function renderRequestBody(
   return { device_id: context.targetId, ...common, rotate: rotateDeltaFor(displaySpec, context.display.rotation) }
 }
 
+/**
+ * Stock 4.2.0 added drive modes: a display's "Display mode" select decides
+ * how a call without `drive_mode` is dithered, with the mode's own palette.
+ * The preview renders the ordinary upload, so the send asks for exactly
+ * that; stock releases before 4.2.0 drop the key
+ * (ha/tests/test_drive_mode_parity.py).
+ */
+export const SEND_DRIVE_MODE = 'default'
+
 export interface SendCallData {
   device_id: string[]
   payload: unknown[]
@@ -86,6 +95,7 @@ export interface SendCallData {
   dither: string
   rotate: number
   refresh_type: 'full'
+  drive_mode: 'default'
 }
 
 /**
@@ -105,6 +115,7 @@ export function sendCallData(
     dither: ditherName(context.render.dither),
     rotate: rotateDeltaFor(displaySpec, context.display.rotation),
     refresh_type: 'full',
+    drive_mode: SEND_DRIVE_MODE,
   }
 }
 

@@ -127,6 +127,7 @@ describe('odl-designer-panel', () => {
         dither: 'ordered',
         rotate: 270,
         refresh_type: 'full',
+        drive_mode: 'default',
       },
       { device_id: ['dev1'] },
     )

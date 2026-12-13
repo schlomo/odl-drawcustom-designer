@@ -7,21 +7,23 @@ and the bytes users install -- never from the source tree.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable
 from dataclasses import dataclass
 from itertools import count
 from pathlib import Path
 import re
 import sys
+from typing import Protocol
 
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
+from packaging.version import Version
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.typing import RecorderInstanceContextManager
 
-from .displays import Panel, cached_state
+from .displays import Panel, cached_state, cached_state_4_0_0
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SOURCE = REPO_ROOT / "custom_components" / "odl_designer"
@@ -32,6 +34,9 @@ STOCK_VERSION = re.search(
 ).group(1)  # type: ignore[union-attr]
 STOCK_ROOT = REPO_ROOT / ".cache" / "ha-stock" / STOCK_VERSION
 STOCK = STOCK_ROOT / "custom_components" / "opendisplay"
+# Stock 4.0.1 moved the cached device config from JSON to the config bytes and
+# raised the entry's minor version to 2; it migrates older entries at setup.
+STOCK_MIGRATES_CACHE = Version(STOCK_VERSION) >= Version("4.0.1")
 
 
 def _assert_assembly_current() -> None:
@@ -94,21 +99,37 @@ class StockDisplay:
     panel: Panel
 
 
-AddStockDisplay = Callable[[Panel], Awaitable[StockDisplay]]
+class AddStockDisplay(Protocol):
+    """Set up a stock entry for a panel; `written_by_4_0_0` leaves it as 4.0.0 stored it."""
+
+    def __call__(
+        self, panel: Panel, *, written_by_4_0_0: bool = False
+    ) -> Awaitable[StockDisplay]:
+        """Return the loaded entry and its device."""
 
 
 @pytest.fixture
 def add_stock_display(hass: HomeAssistant) -> AddStockDisplay:
-    """Set up a real stock OpenDisplay entry for a fabricated panel."""
+    """Set up a real stock OpenDisplay entry for a fabricated panel.
+
+    The entry is stored the way the pinned stock release stores it, unless
+    `written_by_4_0_0` asks for the entry stock 4.0.0 left behind.
+    """
     serial = count(1)
 
-    async def add(panel: Panel) -> StockDisplay:
+    async def add(panel: Panel, *, written_by_4_0_0: bool = False) -> StockDisplay:
         address = f"AA:BB:CC:DD:EE:{next(serial):02X}"
+        current = STOCK_MIGRATES_CACHE and not written_by_4_0_0
         entry = MockConfigEntry(
             domain="opendisplay",
             title=f"OpenDisplay {panel.name}",
             unique_id=address,
-            data={"cached_state": cached_state(panel)},
+            minor_version=2 if current else 1,
+            data={
+                "cached_state": cached_state(panel)
+                if current
+                else cached_state_4_0_0(panel)
+            },
             options={"sleep_mode": "on"},
         )
         entry.add_to_hass(hass)

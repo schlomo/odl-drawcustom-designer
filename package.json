@@ -22,6 +22,7 @@
     "assemble:ha": "vite build --config vite.ha.config.ts && node tools/assembleHaIntegration.ts",
     "zip:ha": "node tools/haIntegrationZip.ts",
     "ha:stock": "node tools/haStock.ts",
+    "ha:stock:latest": "node tools/haStock.ts --check-latest",
     "brand:ha": "uv run --directory ha --locked --group dev python tools/brand_images.py",
     "test:ha": "npm run ha:stock && uv run --directory ha --locked --group dev pytest",
     "test:ha:min": "npm run ha:stock && UV_PROJECT_ENVIRONMENT=.venv-min-ha uv run --directory ha --locked --no-default-groups --group min-ha pytest",
