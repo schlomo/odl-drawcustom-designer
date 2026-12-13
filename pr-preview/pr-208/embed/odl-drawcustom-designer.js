@@ -9006,7 +9006,7 @@ function ie(e) {
 	return `${S}-${e}`;
 }
 // src/core/buildInfo.ts
-var ae = /* @__PURE__ */ new Set(["dev", "test"]), O = "dependabot/npm_and_yarn/npm-version-updates-48cac5ad70", k = "07d4aa6", oe = "7f2d50a", se = "0.0.0-dev", ce = /^\d+\.\d+\.\d+$/;
+var ae = /* @__PURE__ */ new Set(["dev", "test"]), O = "dependabot/npm_and_yarn/npm-version-updates-48cac5ad70", k = "d123472", oe = "45eab23", se = "0.0.0-dev", ce = /^\d+\.\d+\.\d+$/;
 function A(e) {
 	return ce.test(e);
 }
