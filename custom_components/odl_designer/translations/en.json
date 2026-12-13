@@ -2,39 +2,63 @@
   "config": {
     "step": {
       "user": {
-        "description": "Adds the ODL Designer panel to the sidebar. It designs images for the displays of the OpenDisplay integration and sends them with its `opendisplay.drawcustom` action."
+        "description": "Adds the Visual Designer for OpenDisplay panel to the sidebar. It designs images for the displays of the OpenDisplay integration and sends them with its `opendisplay.drawcustom` action."
       }
     },
     "abort": {
       "single_instance_allowed": "Already configured. Only a single configuration possible.",
-      "stock_missing": "ODL Designer needs the OpenDisplay custom integration 4.0.0 or later (github.com/OpenDisplay/Home_Assistant_Integration), installed and loaded beside it. Problem: {problem}.",
-      "stock_fork": "ODL Designer needs the stock OpenDisplay custom integration, but the designer fork is installed under its name ({problem}). Remove the fork and install stock OpenDisplay 4.0.0 or later: see \"Migrating from the designer fork\" in docs/ha-companion.md.",
-      "stock_requirements": "ODL Designer needs the OpenDisplay custom integration's libraries, and Home Assistant could not install them ({problem}). Home Assistant does not retry a failed install until it restarts: make sure it can reach the internet, then restart it."
+      "stock_missing": "Visual Designer for OpenDisplay needs the OpenDisplay custom integration 4.0.0 or later, installed beside it. The OpenDisplay custom integration is not installed (problem: {problem}). To fix this:\n\n1. In the Marketplace (Settings > Marketplace), install \"OpenDisplay\" (github.com/OpenDisplay/Home_Assistant_Integration) and if the Marketplace asks, confirm that it replaces the built-in OpenDisplay integration.\n2. Restart Home Assistant.\n3. Add Visual Designer for OpenDisplay again.",
+      "stock_fork": "The designer fork is installed under the OpenDisplay name ({problem}), not the stock OpenDisplay integration. To fix this:\n\n1. Back up Home Assistant.\n2. Copy any designs you want to keep out of the fork's panel (its YAML).\n3. Via the file system, delete the folder custom_components/opendisplay (not with the Marketplace: do not use Delete and uninstall, it deletes your displays, devices and entities).\n4. Restart Home Assistant.\n5. In the Marketplace, remove the fork's custom repository.\n6. In the Marketplace, install \"OpenDisplay\" (github.com/OpenDisplay/Home_Assistant_Integration) and confirm that it replaces the built-in OpenDisplay integration.\n7. Restart Home Assistant.\n8. Add Visual Designer for OpenDisplay again.\n\nYour OpenDisplay config entries and devices stay as they are. Details: \"Migrating from the designer fork\" in docs/ha-companion.md.",
+      "stock_requirements": "Visual Designer for OpenDisplay needs the OpenDisplay custom integration's libraries, and Home Assistant could not install them ({problem}). Home Assistant does not retry a failed install until it restarts: make sure it can reach the internet, then restart it.",
+      "stock_builtin": "Visual Designer for OpenDisplay needs the OpenDisplay custom integration 4.0.0 or later, installed beside it. Only the built-in Home Assistant OpenDisplay integration is installed, and it has no drawcustom action. To fix this:\n\n1. In the Marketplace (Settings > Marketplace), install \"OpenDisplay\" (github.com/OpenDisplay/Home_Assistant_Integration) and confirm that it replaces the built-in OpenDisplay integration.\n2. Restart Home Assistant.\n3. Add Visual Designer for OpenDisplay again.\n\nDo not delete your existing OpenDisplay displays: the custom integration picks them up.",
+      "stock_too_old": "Visual Designer for OpenDisplay needs the OpenDisplay custom integration 4.0.0 or later, installed beside it. The installed OpenDisplay integration is too old (problem: {problem}). To fix this:\n\n1. In the Marketplace (Settings > Marketplace), update \"OpenDisplay\" to 4.0.0 or later.\n2. Restart Home Assistant.\n3. Add Visual Designer for OpenDisplay again.",
+      "stock_unusable": "Visual Designer for OpenDisplay needs the OpenDisplay custom integration 4.0.0 or later, installed beside it. OpenDisplay is installed, but Home Assistant cannot use it (problem: {problem}). To fix this:\n\n1. Restart Home Assistant.\n2. If this message comes back, reinstall \"OpenDisplay\" from the Marketplace (Settings > Marketplace), then restart Home Assistant again.\n3. Add Visual Designer for OpenDisplay again.\n\nIf it still comes back, report it with the problem text at github.com/schlomo/odl-drawcustom-designer/issues."
     }
   },
   "exceptions": {
     "stock_missing": {
-      "message": "ODL Designer needs the OpenDisplay custom integration 4.0.0 or later. Problem: {problem}."
+      "message": "Visual Designer for OpenDisplay needs the OpenDisplay custom integration 4.0.0 or later, installed beside it. The OpenDisplay custom integration is not installed (problem: {problem}). To fix this: (1) In the Marketplace (Settings > Marketplace), install \"OpenDisplay\" (github.com/OpenDisplay/Home_Assistant_Integration) and if the Marketplace asks, confirm that it replaces the built-in OpenDisplay integration. (2) Restart Home Assistant. (3) Add Visual Designer for OpenDisplay again."
     },
     "stock_fork": {
-      "message": "ODL Designer needs the stock OpenDisplay custom integration, but the designer fork is installed under its name ({problem}). Remove the fork and install stock OpenDisplay 4.0.0 or later: see \"Migrating from the designer fork\" in docs/ha-companion.md."
+      "message": "The designer fork is installed under the OpenDisplay name ({problem}), not the stock OpenDisplay integration. To fix this: (1) Back up Home Assistant. (2) Copy any designs you want to keep out of the fork's panel (its YAML). (3) Via the file system, delete the folder custom_components/opendisplay (not with the Marketplace: do not use Delete and uninstall, it deletes your displays, devices and entities). (4) Restart Home Assistant. (5) In the Marketplace, remove the fork's custom repository. (6) In the Marketplace, install \"OpenDisplay\" (github.com/OpenDisplay/Home_Assistant_Integration) and confirm that it replaces the built-in OpenDisplay integration. (7) Restart Home Assistant. (8) Add Visual Designer for OpenDisplay again. Your OpenDisplay config entries and devices stay as they are. Details: \"Migrating from the designer fork\" in docs/ha-companion.md."
     },
     "stock_requirements": {
-      "message": "ODL Designer needs the OpenDisplay custom integration's libraries, and Home Assistant could not install them ({problem}). Restart Home Assistant once it is online."
+      "message": "Visual Designer for OpenDisplay needs the OpenDisplay custom integration's libraries, and Home Assistant could not install them ({problem}). Restart Home Assistant once it is online."
+    },
+    "stock_builtin": {
+      "message": "Visual Designer for OpenDisplay needs the OpenDisplay custom integration 4.0.0 or later, installed beside it. Only the built-in Home Assistant OpenDisplay integration is installed, and it has no drawcustom action. To fix this: (1) In the Marketplace (Settings > Marketplace), install \"OpenDisplay\" (github.com/OpenDisplay/Home_Assistant_Integration) and confirm that it replaces the built-in OpenDisplay integration. (2) Restart Home Assistant. (3) Add Visual Designer for OpenDisplay again. Do not delete your existing OpenDisplay displays: the custom integration picks them up."
+    },
+    "stock_too_old": {
+      "message": "Visual Designer for OpenDisplay needs the OpenDisplay custom integration 4.0.0 or later, installed beside it. The installed OpenDisplay integration is too old (problem: {problem}). To fix this: (1) In the Marketplace (Settings > Marketplace), update \"OpenDisplay\" to 4.0.0 or later. (2) Restart Home Assistant. (3) Add Visual Designer for OpenDisplay again."
+    },
+    "stock_unusable": {
+      "message": "Visual Designer for OpenDisplay needs the OpenDisplay custom integration 4.0.0 or later, installed beside it. OpenDisplay is installed, but Home Assistant cannot use it (problem: {problem}). To fix this: (1) Restart Home Assistant. (2) If this message comes back, reinstall \"OpenDisplay\" from the Marketplace (Settings > Marketplace), then restart Home Assistant again. (3) Add Visual Designer for OpenDisplay again. If it still comes back, report it with the problem text at github.com/schlomo/odl-drawcustom-designer/issues."
     }
   },
   "issues": {
     "stock_missing": {
-      "title": "ODL Designer cannot find the OpenDisplay integration",
-      "description": "ODL Designer works beside the OpenDisplay custom integration 4.0.0 or later (github.com/OpenDisplay/Home_Assistant_Integration). Problem: {problem}. Install or update OpenDisplay, restart Home Assistant, then reload ODL Designer."
+      "title": "Visual Designer for OpenDisplay cannot find the OpenDisplay integration",
+      "description": "Visual Designer for OpenDisplay needs the OpenDisplay custom integration 4.0.0 or later, installed beside it. The OpenDisplay custom integration is not installed (problem: {problem}). To fix this:\n\n1. In the Marketplace (Settings > Marketplace), install \"OpenDisplay\" (github.com/OpenDisplay/Home_Assistant_Integration) and if the Marketplace asks, confirm that it replaces the built-in OpenDisplay integration.\n2. Restart Home Assistant.\n\nVisual Designer for OpenDisplay then sets itself up again and this repair disappears."
     },
     "stock_fork": {
-      "title": "ODL Designer found the designer fork instead of OpenDisplay",
-      "description": "ODL Designer needs the stock OpenDisplay custom integration, but the designer fork is installed under its name ({problem}). Remove the fork and install stock OpenDisplay 4.0.0 or later: see \"Migrating from the designer fork\" in docs/ha-companion.md. Your OpenDisplay config entries and devices survive the switch."
+      "title": "Visual Designer for OpenDisplay found the designer fork instead of OpenDisplay",
+      "description": "The designer fork is installed under the OpenDisplay name ({problem}), not the stock OpenDisplay integration. To fix this:\n\n1. Back up Home Assistant.\n2. Copy any designs you want to keep out of the fork's panel (its YAML).\n3. Via the file system, delete the folder custom_components/opendisplay (not with the Marketplace: do not use Delete and uninstall, it deletes your displays, devices and entities).\n4. Restart Home Assistant.\n5. In the Marketplace, remove the fork's custom repository.\n6. In the Marketplace, install \"OpenDisplay\" (github.com/OpenDisplay/Home_Assistant_Integration) and confirm that it replaces the built-in OpenDisplay integration.\n7. Restart Home Assistant.\n\nVisual Designer for OpenDisplay then sets itself up again and this repair disappears. Your OpenDisplay config entries and devices stay as they are. Details: \"Migrating from the designer fork\" in docs/ha-companion.md."
     },
     "stock_requirements": {
-      "title": "ODL Designer is waiting for the OpenDisplay libraries",
+      "title": "Visual Designer for OpenDisplay is waiting for the OpenDisplay libraries",
       "description": "Home Assistant could not install the libraries of the OpenDisplay custom integration ({problem}), usually because it was offline while starting. It does not retry a failed install until it restarts: make sure Home Assistant can reach the internet, then restart Home Assistant once it is online."
+    },
+    "stock_builtin": {
+      "title": "Visual Designer for OpenDisplay found only the built-in OpenDisplay integration",
+      "description": "Visual Designer for OpenDisplay needs the OpenDisplay custom integration 4.0.0 or later, installed beside it. Only the built-in Home Assistant OpenDisplay integration is installed, and it has no drawcustom action. To fix this:\n\n1. In the Marketplace (Settings > Marketplace), install \"OpenDisplay\" (github.com/OpenDisplay/Home_Assistant_Integration) and confirm that it replaces the built-in OpenDisplay integration.\n2. Restart Home Assistant.\n\nVisual Designer for OpenDisplay then sets itself up again and this repair disappears. Do not delete your existing OpenDisplay displays: the custom integration picks them up."
+    },
+    "stock_too_old": {
+      "title": "Visual Designer for OpenDisplay found an OpenDisplay integration that is too old",
+      "description": "Visual Designer for OpenDisplay needs the OpenDisplay custom integration 4.0.0 or later, installed beside it. The installed OpenDisplay integration is too old (problem: {problem}). To fix this:\n\n1. In the Marketplace (Settings > Marketplace), update \"OpenDisplay\" to 4.0.0 or later.\n2. Restart Home Assistant.\n\nVisual Designer for OpenDisplay then sets itself up again and this repair disappears."
+    },
+    "stock_unusable": {
+      "title": "Visual Designer for OpenDisplay cannot use the OpenDisplay integration",
+      "description": "Visual Designer for OpenDisplay needs the OpenDisplay custom integration 4.0.0 or later, installed beside it. OpenDisplay is installed, but Home Assistant cannot use it (problem: {problem}). To fix this:\n\n1. Restart Home Assistant.\n2. If this message comes back, reinstall \"OpenDisplay\" from the Marketplace (Settings > Marketplace), then restart Home Assistant again.\n\nVisual Designer for OpenDisplay then sets itself up again and this repair disappears. If it still comes back, report it with the problem text at github.com/schlomo/odl-drawcustom-designer/issues."
     }
   }
 }

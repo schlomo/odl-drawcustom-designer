@@ -127,6 +127,7 @@ describe('odl-designer-panel', () => {
         dither: 'ordered',
         rotate: 270,
         refresh_type: 'full',
+        drive_mode: 'default',
       },
       { device_id: ['dev1'] },
     )
@@ -193,6 +194,8 @@ describe('odl-designer-panel', () => {
     expect(topbar.hidden).toBe(true)
     panel.narrow = true
     expect(topbar.hidden).toBe(false)
+    expect(topbar.textContent).toContain('Visual Designer')
+    expect(topbar.textContent).not.toContain('ODL')
     const toggled = vi.fn()
     document.addEventListener('hass-toggle-menu', toggled)
     panel.shadowRoot!.querySelector<HTMLButtonElement>('.menu')!.click()
@@ -300,7 +303,7 @@ describe('odl-designer-panel', () => {
   it('subscribes again after a refusal once Home Assistant loads another integration, not on every update', async () => {
     let refuse = true
     const hass = fakeHass(async () => {
-      if (refuse) throw { code: 'not_loaded', message: 'ODL Designer is not set up' }
+      if (refuse) throw { code: 'not_loaded', message: 'Visual Designer for OpenDisplay is not set up' }
       return DISPLAYS
     })
     const panel = await connect(hass)

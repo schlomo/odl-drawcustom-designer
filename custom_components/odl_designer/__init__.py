@@ -1,4 +1,4 @@
-"""ODL Designer: a design panel for the stock OpenDisplay integration's displays.
+"""Visual Designer for OpenDisplay: a design panel for the stock OpenDisplay integration's displays.
 
 Installs beside, never inside, the stock `opendisplay` integration
 (docs/adr/ADR-019-ha-companion-integration.md): it reads the stock displays through
@@ -20,7 +20,7 @@ from homeassistant.helpers import issue_registry as ir
 # the config flow imports this package, and must still load to explain that
 # stock is missing.
 from . import stock
-from .const import DOMAIN, PANEL_ELEMENT, PANEL_ICON, PANEL_URL_PATH, TITLE
+from .const import DOMAIN, PANEL_ELEMENT, PANEL_ICON, PANEL_TITLE, PANEL_URL_PATH
 from .frontend_build import load_frontend_build
 
 STOCK_ISSUE = "stock_missing"
@@ -56,7 +56,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass,
         frontend_url_path=PANEL_URL_PATH,
         webcomponent_name=PANEL_ELEMENT,
-        sidebar_title=TITLE,
+        sidebar_title=PANEL_TITLE,
         sidebar_icon=PANEL_ICON,
         module_url=build.panel_module_url,
         # Every endpoint behind the panel requires a logged-in user, and

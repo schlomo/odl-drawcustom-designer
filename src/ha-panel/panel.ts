@@ -1,6 +1,6 @@
 /**
- * `<odl-designer-panel>`: the Home Assistant sidebar panel of the ODL
- * Designer companion integration (ADR-019). Home Assistant vocabulary lives
+ * `<odl-designer-panel>`: the Home Assistant sidebar panel of the Visual
+ * Designer for OpenDisplay companion integration (ADR-019). Home Assistant vocabulary lives
  * here and in `custom_components/odl_designer/`, never in `src/embed/`.
  *
  * Data in: displays from the companion's `odl_designer/subscribe_displays`
@@ -39,6 +39,7 @@ import { installUnsavedWorkWarning } from './unsavedWork.ts'
 import { haTemplateRenderer, prerenderElements } from './templatePrerender.ts'
 
 export const PANEL_TAG = 'odl-designer-panel'
+const PANEL_TITLE = 'Visual Designer'
 export const RENDER_URL = '/api/odl_designer/render'
 /**
  * The designer's browser store for this panel (`MountOptions.persistence`):
@@ -147,7 +148,7 @@ export class OdlDesignerPanel extends HTMLElement {
     if (!root.querySelector('.host')) {
       root.innerHTML =
         `<style>${CSS}</style><div class="host">` +
-        `<div class="topbar" hidden><button class="menu" type="button" aria-label="Open the Home Assistant sidebar">${MENU_ICON}</button><span>ODL Designer</span></div>` +
+        `<div class="topbar" hidden><button class="menu" type="button" aria-label="Open the Home Assistant sidebar">${MENU_ICON}</button><span>${PANEL_TITLE}</span></div>` +
         `<div class="error" hidden></div><div class="notice" hidden></div><div class="mount"></div></div>`
       root.querySelector('.menu')!.addEventListener('click', () => {
         this.dispatchEvent(new Event(TOGGLE_MENU_EVENT, { bubbles: true, composed: true }))
@@ -251,7 +252,7 @@ export class OdlDesignerPanel extends HTMLElement {
           if (session !== this.session) return null
           this.subscription = null
           this.refusedUnder = { config: hass.config, connection }
-          this.showError(`ODL Designer cannot read the OpenDisplay displays: ${errorMessage(err)}`)
+          this.showError(`${PANEL_TITLE} cannot read the OpenDisplay displays: ${errorMessage(err)}`)
           this.mountDesigner()
           return null
         },
@@ -263,7 +264,7 @@ export class OdlDesignerPanel extends HTMLElement {
     this.wwwDir = event.www_dir
     this.displaySpecs = new Map(event.displays.map((d) => [d.id, d.display]))
     this.showBanner('.notice', null)
-    this.showError(event.error ? `ODL Designer cannot read the OpenDisplay displays: ${event.error}` : null)
+    this.showError(event.error ? `${PANEL_TITLE} cannot read the OpenDisplay displays: ${event.error}` : null)
     if (this.handle) {
       this.handle.setTargets(targetsFrom(event))
       this.pushActions()

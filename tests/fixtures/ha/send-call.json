@@ -79,6 +79,7 @@
     "background": "white",
     "dither": "ordered",
     "rotate": 270,
-    "refresh_type": "full"
+    "refresh_type": "full",
+    "drive_mode": "default"
   }
 }

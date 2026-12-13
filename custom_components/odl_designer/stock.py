@@ -16,7 +16,7 @@ companion needs the custom one, which overrides it.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 import importlib
 from typing import TYPE_CHECKING, Any
@@ -46,10 +46,14 @@ STOCK_MIN_VERSION = AwesomeVersion("4.0.0")
 # Nothing in this module or in the package `__init__` imports them at module
 # level: the stock check must be able to run, and to say what is wrong, on
 # a Home Assistant where they are absent.
-STOCK_LIBRARIES = ("opendisplay", "opendisplay.models.config_json", "odl_renderer")
+STOCK_LIBRARIES = (
+    "opendisplay",
+    "opendisplay.models.config_json",
+    "opendisplay.protocol",
+    "odl_renderer",
+)
 
 _CACHED_STATE = "cached_state"
-_CONFIG = "config"
 
 
 class StockLayoutError(HomeAssistantError):
@@ -62,7 +66,11 @@ class DisplayNotAvailable(HomeAssistantError):
 
 @dataclass(frozen=True)
 class StockProblem:
-    """Why the companion cannot work: a translation key and its `problem` text."""
+    """Why the companion cannot work: a translation key and its `problem` text.
+
+    Every translation key names its own next steps in strings.json
+    (ha/tests/test_setup_guidance.py): a refusal without them is a bug.
+    """
 
     translation_key: str
     problem: str
@@ -92,14 +100,14 @@ async def async_stock_problem(hass: HomeAssistant) -> StockProblem | None:
         return StockProblem("stock_missing", "not installed")
     if integration.is_built_in:
         return StockProblem(
-            "stock_missing",
+            "stock_builtin",
             "only the built-in Home Assistant OpenDisplay integration is installed",
         )
     if await hass.async_add_executor_job(_is_fork, integration):
         return StockProblem("stock_fork", f"{integration.name} {integration.version}")
     if integration.version is None or integration.version < STOCK_MIN_VERSION:
         return StockProblem(
-            "stock_missing",
+            "stock_too_old",
             f"version {integration.version} is older than {STOCK_MIN_VERSION}",
         )
     try:
@@ -116,7 +124,7 @@ async def async_stock_problem(hass: HomeAssistant) -> StockProblem | None:
             await hass.async_add_import_executor_job(importlib.import_module, name)
         except ImportError as err:
             return StockProblem(
-                "stock_missing", f"its library {name} cannot be imported: {err}"
+                "stock_unusable", f"its library {name} cannot be imported: {err}"
             )
     return None
 
@@ -126,21 +134,54 @@ def loaded_entries(hass: HomeAssistant) -> list[ConfigEntry]:
     return hass.config_entries.async_loaded_entries(STOCK_DOMAIN)
 
 
+def _config_from_tlv(cached: str) -> GlobalConfig:
+    from opendisplay.protocol import parse_config_response
+
+    return parse_config_response(bytes.fromhex(cached), require_display=False)
+
+
+def _config_from_json(cached: dict[str, Any]) -> GlobalConfig:
+    from opendisplay.models.config_json import config_from_json
+
+    return config_from_json(cached)
+
+
+# Where stock keeps the device config in `cached_state`, newest layout first.
+# Stock migrates an entry's cache when it sets the entry up, so an entry holds
+# exactly one of them.
+_CONFIG_LAYOUTS: tuple[tuple[str, Callable[[Any], GlobalConfig]], ...] = (
+    # Stock 4.0.1 and later: the config bytes as the device sends them, hex.
+    ("config_tlv", _config_from_tlv),
+    # Stock 4.0.0: py-opendisplay's config JSON.
+    ("config", _config_from_json),
+)
+
+
 def display_config(entry: ConfigEntry) -> GlobalConfig:
     """Return the device config the stock integration cached for `entry`."""
     cached: Any = entry.data.get(_CACHED_STATE)
-    if not isinstance(cached, dict) or _CONFIG not in cached:
+    layout = next(
+        (
+            (key, parse)
+            for key, parse in _CONFIG_LAYOUTS
+            if isinstance(cached, dict) and key in cached
+        ),
+        None,
+    )
+    if layout is None:
+        keys = " or ".join(f"['{key}']" for key, _ in _CONFIG_LAYOUTS)
         raise StockLayoutError(
             f"OpenDisplay entry '{entry.title}' has no data['{_CACHED_STATE}']"
-            f"['{_CONFIG}']; the installed opendisplay integration stores its "
-            "device config differently than this ODL Designer version expects"
+            f"{keys}; the installed opendisplay integration stores its "
+            "device config differently than this Visual Designer for OpenDisplay version expects"
         )
+    key, parse = layout
     # Function-level: see STOCK_LIBRARIES. Imported by async_stock_problem first.
-    from opendisplay.models.config_json import config_from_json
+    from opendisplay import OpenDisplayError
 
     try:
-        config = config_from_json(cached[_CONFIG])
-    except (KeyError, TypeError, ValueError) as err:
+        config = parse(cached[key])
+    except (KeyError, TypeError, ValueError, OpenDisplayError) as err:
         raise StockLayoutError(
             f"OpenDisplay entry '{entry.title}' has a cached device config "
             f"py-opendisplay cannot parse: {err!r}"

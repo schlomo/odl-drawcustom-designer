@@ -1,7 +1,7 @@
-# ODL Designer for Home Assistant (companion integration)
+# Visual Designer for OpenDisplay (Home Assistant companion integration)
 
 `odl_designer` is a small Home Assistant custom integration that adds this
-designer as a sidebar panel ("ODL Designer") and sends what you draw to your
+designer as a sidebar panel ("Visual Designer") and sends what you draw to your
 OpenDisplay displays. It is a **companion** to the OpenDisplay custom
 integration ([OpenDisplay/Home_Assistant_Integration](https://github.com/OpenDisplay/Home_Assistant_Integration),
 called "stock" below): it installs **beside** stock, does not modify it, and
@@ -15,19 +15,40 @@ the release zip: [`releasing.md`](releasing.md#home-assistant-integration-zip).
 
 - Home Assistant **2026.11.0** or newer (tested on 2026.11.0 and 2026.12.0).
 - The **custom** OpenDisplay integration, version **4.0.0** or newer, with at
-  least one display set up.
+  least one display set up. Every change is tested with **4.3.0**, the
+  release the Marketplace installs; see
+  [Following stock releases](#following-stock-releases) for 4.0.0 to 4.2.0
+  and for releases newer than that.
 
 Home Assistant also ships a *built-in* integration called OpenDisplay. That
 one sends pre-rendered images only and has no `drawcustom` action; the
 companion cannot use it. If only the built-in one is present, adding ODL
-Designer stops with "only the built-in Home Assistant OpenDisplay integration
-is installed" and a repair issue points here.
+Designer stops and tells you what to do: see "Installing the custom
+OpenDisplay integration" below. Every refusal about OpenDisplay ends with the
+steps for its case (also as a repair issue after a restart).
+
+### Installing the custom OpenDisplay integration
+
+1. **Settings → Marketplace**, search for **OpenDisplay** and install it
+   (version 4.0.0 or newer). If it is not listed, add
+   `https://github.com/OpenDisplay/Home_Assistant_Integration` as a custom
+   repository of type **Integration** first.
+2. The Marketplace asks you to confirm that it **replaces the built-in
+   OpenDisplay integration**. Confirm: that is the point. After the restart,
+   Home Assistant loads the custom one for everything you set up.
+3. **Restart Home Assistant**, then add Visual Designer for OpenDisplay again.
+
+Your existing OpenDisplay displays are kept: both integrations store their
+entries as config entry version 1 with no migration step, and the built-in
+one never rewrites entry data. A display only appears in Visual Designer for OpenDisplay once
+the custom integration has cached its device config, which it does when it
+connects to the device after the restart.
 
 ## Install
 
 ### From the Marketplace (Home Assistant 2026.11+)
 
-ODL Designer is not in the Marketplace catalog yet; add this repository as
+Visual Designer for OpenDisplay is not in the Marketplace catalog yet; add this repository as
 a **custom repository**. Every GitHub release carries the installable
 integration as `odl_designer.zip`, and the Marketplace installs that file.
 
@@ -39,11 +60,11 @@ integration as `odl_designer.zip`, and the Marketplace installs that file.
    **Integration**. Or follow
    [this My Home Assistant link](https://my.home-assistant.io/redirect/hacs_repository/?owner=schlomo&repository=odl-drawcustom-designer&category=integration),
    which offers to add it.
-3. Open **ODL Designer** in the Marketplace and **Install** (the latest
+3. Open **Visual Designer for OpenDisplay** in the Marketplace and **Install** (the latest
    version is preselected). Confirm the "install at your own risk" warning.
 4. Restart Home Assistant when the Marketplace asks for it.
-5. **Settings → Devices & services → Add integration → ODL Designer**.
-   There is nothing to configure. The "ODL Designer" panel appears in the
+5. **Settings → Devices & services → Add integration → Visual Designer for OpenDisplay**.
+   There is nothing to configure. The "Visual Designer" panel appears in the
    sidebar for every logged-in user.
 
 Older Home Assistant releases are not supported (`hacs.json` declares
@@ -61,7 +82,7 @@ as an update** under **Settings → Updates** — including releases that only
 changed documentation or the build. The release notes say what changed;
 skip a version on its update entity if it does not concern you. After
 updating, restart when asked and reload the panel page. To go back, use
-**⋮ → Install another version** on ODL Designer in the Marketplace (the last
+**⋮ → Install another version** on Visual Designer for OpenDisplay in the Marketplace (the last
 30 releases are listed); restoring a backup is the safer way.
 
 Not every listed version is installable: this repository released the
@@ -73,9 +94,9 @@ for installation".
 
 ### Uninstall
 
-1. **Settings → Devices & services → ODL Designer → ⋮ → Delete** (removes
+1. **Settings → Devices & services → Visual Designer for OpenDisplay → ⋮ → Delete** (removes
    the entry and the panel).
-2. In the Marketplace, open ODL Designer → **⋮ → Uninstall**, then restart.
+2. In the Marketplace, open Visual Designer for OpenDisplay → **⋮ → Uninstall**, then restart.
    Optionally remove the custom repository (**⋮ → Custom repositories**).
 
 Stock OpenDisplay, its devices and entities are not affected. Designs kept
@@ -191,8 +212,10 @@ the same zip a release attaches, versioned `0.0.0` for a local build.)
 
 Stock has no public API for "which displays exist and what can they show".
 The companion reads the device description that stock itself caches in each
-of its config entries (`cached_state` → `config`), parsed with the same
-library stock uses. Only config entries that are **loaded** count.
+of its config entries, parsed with the same library stock uses: the config
+bytes in `cached_state` → `config_tlv` (stock 4.0.1 and later), or the
+config JSON in `cached_state` → `config` (stock 4.0.0). Only config entries
+that are **loaded** count.
 
 All of this lives in one module (`custom_components/odl_designer/stock.py`)
 and is tested against the real stock release this repository pins. If a
@@ -200,11 +223,58 @@ future stock release changes that private layout, the display list fails
 with an error naming the config entry and the missing part — it does not
 guess. Sending is unaffected, since it uses stock's public action.
 
+## Following stock releases
+
+The companion's tests run against **one** stock release, pinned in
+`tools/haStock.ts` (version, download URL, sha256): the latest one, because
+that is what the Marketplace installs. Currently **4.3.0**.
+
+| Stock | Status |
+|-------|--------|
+| 4.3.0 | Tested on every pull request (both Home Assistant legs). |
+| 4.0.0, 4.0.1, 4.1.0, 4.1.1, 4.2.0 | Supported. The whole test suite passed against each of them once (2026-12-13), with the libraries a new install gets (py-opendisplay 8.16.0) and, for 4.0.0, also with the ones it first shipped with (8.9.1). Not re-run automatically. |
+| Newer than the pin | Not tested yet. Nothing stops you; the two things that can break are listed below. |
+| Older than 4.0.0 | Refused when you add Visual Designer for OpenDisplay. |
+
+What a stock release can change under the companion, and what you would see:
+
+- **Where it caches the device config.** 4.0.1 moved it (`config` JSON to
+  `config_tlv` bytes). A layout the companion does not know empties the
+  display list with an error naming the entry; nothing is guessed.
+- **What `drawcustom` does with a call.** 4.2.0 added drive modes: a
+  firmware 3 display can offer a "Display mode" select, and a call that
+  names no `drive_mode` is dithered for the selected mode. The preview
+  renders the ordinary upload, so Send and "Copy action YAML" always carry
+  `drive_mode: default` (releases before 4.2.0 ignore the key). A new
+  option of that kind would make the display differ from the preview until
+  the companion knows it.
+
+A scheduled job (`.github/workflows/stock-drift.yml`, `npm run
+ha:stock:latest`) fails on the day upstream's latest release is no longer
+the pinned one. To follow it:
+
+1. Set `STOCK_RELEASE` in `tools/haStock.ts` to the new version, its
+   `opendisplay.zip` URL and the zip's sha256 (`shasum -a 256`).
+2. Set the libraries in `ha/pyproject.toml` to what the new release's
+   `manifest.json` `requirements` make a new install resolve to, then
+   `uv lock --directory ha`.
+3. `npm run build:ha && npm run test:ha && npm run test:ha:min`. A failure
+   in `test_displays.py` is the cache layout (`stock.py`); in
+   `test_send_parity.py`, `test_rotation_parity.py`,
+   `test_drive_mode_parity.py` or `test_send_e2e.py` it is the send.
+4. Read the release's `services.py` diff for new `drawcustom` options and
+   anything that picks a default per device: the tests above only catch a
+   difference they already know how to provoke.
+5. Update the table above.
+
+To check an older release again, point the pin at it and run the same
+commands; the fixtures store entries the way the pinned release does.
+
 ## Limits
 
 - Display discovery depends on stock's private cache layout (above).
-- The preview is deliberately stricter than stock 4.0.0's send, which
-  reads any file or URL the payload names. So a payload can send but not
+- The preview is deliberately stricter than stock's send (4.0.0 through
+  4.3.0), which reads any file or URL the payload names. So a payload can send but not
   preview when it uses:
   - a file outside `allowlist_external_dirs` or a URL outside
     `allowlist_external_urls` (administrators too);
@@ -221,41 +291,118 @@ guess. Sending is unaffected, since it uses stock's public action.
   the same browser share it: with the panel open in two tabs, the last edit
   in either one is what a reload brings back.
 - Only `drawcustom` sends are supported; the built-in `upload_image` is not.
+- A display's drive modes (stock 4.2.0 and later, firmware 3 devices: the
+  "Display mode" select, e.g. a 16-colour mode) are not used: the designer
+  always sends on the ordinary upload (`drive_mode: default`), because that
+  is what it can preview. To send a design in another drive mode, copy the
+  action YAML and change `drive_mode` there.
 
 ## Migrating from the designer fork
 
 If you used the fork `schlomo/OD_Home_Assistant_Integration` (which bundled
-the designer into its own `opendisplay` integration):
+the designer into its own `opendisplay` integration), follow these steps in
+this order. **Do not use "Uninstall" on the fork in the Marketplace.**
 
-1. **Remove the fork**: in HACS remove the custom repository (or delete
-   `config/custom_components/opendisplay`). Do **not** delete the
-   OpenDisplay config entries or devices.
-2. **Install stock** OpenDisplay (HACS: OpenDisplay, version 4.0.0 or newer)
-   and restart. It uses the same `opendisplay` domain, so your existing
-   config entries, devices and automations are picked up unchanged.
-3. **Install the companion** ([Install](#install)), restart, add **ODL Designer**.
+The fork's config entries belong to the `opendisplay` domain. On Home
+Assistant 2026.11 and newer the Marketplace refuses to uninstall a
+repository while its domain has config entries, and offers **Delete and
+uninstall** instead. That deletes your displays, devices and entities. You
+would have to set every display up again.
 
-The fork's own designer panel disappears with step 1; the companion's
-"ODL Designer" panel replaces it. Designs the fork's panel kept in the
-browser do not carry over — copy the YAML out of the fork's panel first if
-you need it.
+1. **Back up Home Assistant** (Settings → System → Backups).
+2. **Copy your designs out** of the fork's panel: its YAML. Designs the
+   fork's panel kept in the browser do not carry over.
+3. **Delete the fork's folder by hand**: `<config>/custom_components/opendisplay`
+   (File editor, Samba, SSH). Do not delete any OpenDisplay config entry or
+   device.
+4. **Restart Home Assistant.** Without that folder, Home Assistant falls
+   back to its built-in OpenDisplay integration for the existing entries
+   (the displays stay, but without `drawcustom`). The restart is also what
+   makes the Marketplace notice that the fork's files are gone.
+5. **Remove the fork's custom repository**: Marketplace → ⋮ → Custom
+   repositories → remove `schlomo/OD_Home_Assistant_Integration`. Skip this
+   if you never added it there (a manual install).
+6. **Install OpenDisplay** from the Marketplace as described in
+   "Installing the custom OpenDisplay integration" and confirm that it
+   replaces the built-in integration.
+7. **Restart Home Assistant.**
+8. **Install the companion** ([Install](#install)), restart if asked, add
+   **Visual Designer for OpenDisplay**.
 
-If the fork is still installed, adding ODL Designer stops with "ODL Designer
-found the designer fork instead of OpenDisplay" and a repair issue links
-here.
+The fork's own designer panel disappears with step 3; the companion's
+"Visual Designer" panel replaces it.
+
+If the fork is still installed, adding Visual Designer for OpenDisplay stops with "The designer
+fork is installed under the OpenDisplay name" and lists these steps; a repair
+issue shows them too.
+
+### What is verified, and how
+
+Checked in the source of Home Assistant 2026.12.0 (not tried on a live
+system unless stated):
+
+- `components/marketplace/websocket/repository.py`,
+  `marketplace_repository_uninstall`: answers `repository_in_use` when the
+  integration's domain has any config entry; the frontend then offers
+  "Delete and uninstall" (`ui.panel.marketplace.dialog.in_use` in the
+  frontend translations). There is no uninstall that only removes files.
+  *The in-use dialog was also seen on a live system.*
+- `components/marketplace/websocket/repositories.py`,
+  `marketplace_repositories_remove`: refuses to remove a custom repository
+  while it counts as installed (`repository_installed`: "Uninstall … first").
+  That is why step 3 and 4 come before step 5.
+- `components/marketplace/utils/data.py`, `_async_forget_deleted_installs`:
+  runs when the Marketplace restores its state at startup, and marks a
+  repository whose folder is gone as no longer installed. Not at any other
+  time, hence the restart in step 4.
+- `components/marketplace/repositories/integration.py`,
+  `async_pre_install`: installing a repository is refused
+  ("The opendisplay directory belongs to …") while another installed
+  repository has the same domain. So installing OpenDisplay straight over
+  the fork's folder, without the restart in step 4, is refused rather than
+  leaving two repositories in one folder.
+- `components/opendisplay/` (built-in): no `async_migrate_entry`, no config
+  flow `VERSION` (so version 1), and nothing writes the entry data except
+  re-authentication and options. So the fallback in step 4 leaves the
+  entries as they are.
+  *The fallback to the built-in integration was seen on a live system;
+  that no entry data changes is concluded from the source only.*
+- The custom OpenDisplay 4.0.0 has no migration and no `VERSION` either.
+  From 4.0.1 on it does migrate: at setup in step 6 it rewrites each entry
+  (minor version 2, the cached device config moves from `config` to
+  `config_tlv`, see [Following stock releases](#following-stock-releases)).
+  The displays stay. Going back to the fork or to OpenDisplay 4.0.0 after
+  that is **not verified**; the backup from step 1 is the way back.
+- `components/marketplace/exceptions.py`, `ReplacesBuiltInNotConfirmedError`
+  (`replaces_built_in_not_confirmed`), raised by `_async_pre_install` in
+  `repositories/base.py` for a first install whose domain is a built-in
+  integration: the install dialog (`dialog_install.replaces_built_in_*` in
+  the frontend translations) says "This replaces the built-in opendisplay
+  integration", that Home Assistant loads the custom one after a restart,
+  that devices you set up "may stop working", and has a checkbox "I
+  understand this replaces the built-in integration" you must tick. Seen in
+  the source's translations, not on a live system. To go back, uninstall it
+  and restart.
+
+Not verified at all: that OpenDisplay is listed in the Marketplace catalog
+(the custom-repository fallback in step 1 covers both cases), and the whole
+procedure end to end on a live system.
 
 ## Troubleshooting
 
 | Symptom | Cause |
 |---------|-------|
-| "ODL Designer needs the OpenDisplay custom integration: …" | Stock missing, built-in only, or older than 4.0.0. |
-| "Home Assistant could not install them … Restart Home Assistant once it is online" (repair issue "ODL Designer is waiting for the OpenDisplay libraries") | Stock's libraries could not be installed, usually because Home Assistant was offline while starting. Home Assistant does not retry a failed install until it restarts: restart it once it is online. |
+| "…only the built-in Home Assistant OpenDisplay integration is installed…" | Install OpenDisplay from the Marketplace, confirm that it replaces the built-in one, restart Home Assistant, add Visual Designer for OpenDisplay again ("Installing the custom OpenDisplay integration"). |
+| "…The OpenDisplay custom integration is not installed…" | Install OpenDisplay from the Marketplace, restart Home Assistant, add Visual Designer for OpenDisplay again. |
+| "…The installed OpenDisplay integration is too old…" | Update OpenDisplay in the Marketplace to 4.0.0 or newer, restart Home Assistant, add Visual Designer for OpenDisplay again. |
+| "…OpenDisplay is installed, but Home Assistant cannot use it…" | Restart Home Assistant; if it comes back, reinstall OpenDisplay from the Marketplace and restart again; if it still comes back, report the problem text. |
+| "Home Assistant could not install them … Restart Home Assistant once it is online" (repair issue "Visual Designer for OpenDisplay is waiting for the OpenDisplay libraries") | Stock's libraries could not be installed, usually because Home Assistant was offline while starting. Home Assistant does not retry a failed install until it restarts: restart it once it is online. |
 | "This browser does not keep the designer's work" / "Your saved work could not be loaded" / "Your work is not being saved in this browser" | See "Your work is kept" above. |
-| "ODL Designer found the designer fork instead of OpenDisplay" | The fork is installed; follow "Migrating from the designer fork". |
+| "The designer fork is installed under the OpenDisplay name…" | The fork is installed; follow "Migrating from the designer fork" in order, and never "Delete and uninstall". |
 | "… is not available to non-administrator users" | The source is outside `/local/`, media and font folders; move it there or ask an administrator. |
 | Preview: "plot: you may not read the history of …" | Your user may not read that entity. |
 | Display list empty | No stock config entry is loaded (device asleep and never cached, or entry disabled). |
-| "OpenDisplay entry '…' has no data['cached_state']['config']" | Stock entry exists but has not cached the device's config yet (let stock connect to the device once), or a newer stock release changed its layout (report it). |
+| "OpenDisplay entry '…' has no data['cached_state']['config_tlv'] or ['config']" | Stock entry exists but has not cached the device's config yet (let stock connect to the device once), or a newer stock release changed its layout (report it). |
 | Preview: "font … not found …" | The font is in none of the font folders and is not built in; stock's send would fail on it too. |
 | Preview: "… is not allowed" | Add the directory/URL to `allowlist_external_dirs` / `allowlist_external_urls`. |
 | Setup fails "… has no assembled panel" | The source tree was copied instead of `dist-ha/…` or the release zip. |

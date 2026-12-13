@@ -20,6 +20,7 @@ from opendisplay import (
 )
 from opendisplay.models.config_json import config_to_json
 from opendisplay.models.enums import PowerMode
+from opendisplay.protocol import serialize_config
 
 
 @dataclass(frozen=True)
@@ -105,10 +106,9 @@ def device_config(panel: Panel) -> GlobalConfig:
     )
 
 
-def cached_state(panel: Panel) -> dict:
-    """Return the `cached_state` the stock integration persists for `panel`."""
+def _cached_state(config: dict) -> dict:
     return {
-        "config": config_to_json(device_config(panel)),
+        **config,
         "firmware": {"major": 1, "minor": 0, "patch": 0, "sha": "test"},
         "is_flex": False,
         "landing_url": None,
@@ -116,3 +116,13 @@ def cached_state(panel: Panel) -> dict:
         "firmware_update_offered": False,
         "cached_at": 0,
     }
+
+
+def cached_state(panel: Panel) -> dict:
+    """Return the `cached_state` stock 4.0.1 and later persist for `panel`."""
+    return _cached_state({"config_tlv": serialize_config(device_config(panel)).hex()})
+
+
+def cached_state_4_0_0(panel: Panel) -> dict:
+    """Return the `cached_state` stock 4.0.0 persisted for `panel`."""
+    return _cached_state({"config": config_to_json(device_config(panel))})

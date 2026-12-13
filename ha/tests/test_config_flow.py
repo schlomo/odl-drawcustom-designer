@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 from pathlib import Path
 import sys
 
@@ -14,6 +15,7 @@ import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
 DOMAIN = "odl_designer"
+NAME = "Visual Designer for OpenDisplay"
 
 
 @pytest.fixture
@@ -30,6 +32,12 @@ async def only_builtin_opendisplay(hass: HomeAssistant) -> None:
     assert integration.is_built_in
 
 
+async def test_integration_is_named_for_what_it_does(hass: HomeAssistant) -> None:
+    """Home Assistant lists the integration under the name that states its purpose."""
+    integration = await loader.async_get_integration(hass, DOMAIN)
+    assert integration.name == NAME
+
+
 async def test_user_flow_creates_the_single_entry(hass: HomeAssistant) -> None:
     """Confirming the form creates the entry; a second flow is refused."""
     result = await hass.config_entries.flow.async_init(
@@ -38,7 +46,7 @@ async def test_user_flow_creates_the_single_entry(hass: HomeAssistant) -> None:
     assert result["type"] is FlowResultType.FORM
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["title"] == "ODL Designer"
+    assert result["title"] == NAME
 
     again = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
@@ -54,7 +62,7 @@ async def test_flow_aborts_without_the_custom_opendisplay(hass: HomeAssistant) -
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
     assert result["type"] is FlowResultType.ABORT
-    assert result["reason"] == "stock_missing"
+    assert result["reason"] == "stock_builtin"
     assert "built-in" in result["description_placeholders"]["problem"]
 
 
@@ -69,7 +77,7 @@ async def test_setup_without_the_custom_opendisplay_fails_with_a_repair(
     assert entry.state is ConfigEntryState.SETUP_ERROR
     issue = ir.async_get(hass).async_get_issue(DOMAIN, "stock_missing")
     assert issue is not None
-    assert issue.translation_key == "stock_missing"
+    assert issue.translation_key == "stock_builtin"
     assert "odl-designer" not in hass.data.get("frontend_panels", {})
 
 
@@ -102,7 +110,7 @@ async def test_flow_aborts_translated_when_stock_and_its_libraries_are_missing(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
     assert result["type"] is FlowResultType.ABORT
-    assert result["reason"] == "stock_missing"
+    assert result["reason"] == "stock_builtin"
     assert "built-in" in result["description_placeholders"]["problem"]
 
 
@@ -117,6 +125,7 @@ async def test_setup_repairs_when_stock_and_its_libraries_are_missing(
     assert entry.state is ConfigEntryState.SETUP_ERROR
     issue = ir.async_get(hass).async_get_issue(DOMAIN, "stock_missing")
     assert issue is not None
+    assert issue.translation_key == "stock_builtin"
     assert "built-in" in issue.translation_placeholders["problem"]
 
 
@@ -128,7 +137,7 @@ async def test_flow_aborts_when_stock_is_present_but_its_library_is_not(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
     assert result["type"] is FlowResultType.ABORT
-    assert result["reason"] == "stock_missing"
+    assert result["reason"] == "stock_unusable"
     assert stock_library_missing in result["description_placeholders"]["problem"]
 
 
@@ -142,6 +151,7 @@ async def test_setup_repairs_when_stock_is_present_but_its_library_is_not(
     assert entry.state is ConfigEntryState.SETUP_ERROR
     issue = ir.async_get(hass).async_get_issue(DOMAIN, "stock_missing")
     assert issue is not None
+    assert issue.translation_key == "stock_unusable"
     assert stock_library_missing in issue.translation_placeholders["problem"]
     assert "odl-designer" not in hass.data.get("frontend_panels", {})
 
@@ -205,6 +215,60 @@ async def test_setup_with_the_designer_fork_raises_the_fork_repair(
     issue = ir.async_get(hass).async_get_issue(DOMAIN, "stock_missing")
     assert issue is not None
     assert issue.translation_key == "stock_fork"
+
+
+@pytest.fixture
+async def stock_too_old(hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make the installed `opendisplay` report a version below 4.0.0."""
+    integration = await loader.async_get_integration(hass, "opendisplay")
+    monkeypatch.setattr(
+        integration, "manifest", {**integration.manifest, "version": "3.9.0"}
+    )
+
+
+@pytest.mark.usefixtures("stock_too_old")
+async def test_flow_names_a_stock_that_is_too_old(hass: HomeAssistant) -> None:
+    """An old stock is neither "missing" nor the built-in one: it is updated."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "stock_too_old"
+    assert "3.9.0" in result["description_placeholders"]["problem"]
+
+
+@pytest.mark.usefixtures("stock_too_old")
+async def test_setup_with_a_stock_that_is_too_old_raises_its_repair(
+    hass: HomeAssistant,
+) -> None:
+    """Setup beside an old stock fails with the repair that says to update it."""
+    entry = MockConfigEntry(domain=DOMAIN)
+    entry.add_to_hass(hass)
+    assert not await hass.config_entries.async_setup(entry.entry_id)
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, "stock_missing")
+    assert issue is not None
+    assert issue.translation_key == "stock_too_old"
+
+
+async def test_flow_names_a_stock_that_is_not_installed_at_all(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No `opendisplay` integration of any kind: the plain "install it" case."""
+
+    async def not_found(hass: HomeAssistant, domain: str) -> None:
+        raise loader.IntegrationNotFound(domain)
+
+    for name in [
+        m for m in sys.modules if m.startswith("custom_components.odl_designer")
+    ]:
+        monkeypatch.delitem(sys.modules, name)
+    stock = importlib.import_module("custom_components.odl_designer.stock")
+    monkeypatch.setattr(stock, "async_get_integration", not_found)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "stock_missing"
 
 
 async def test_a_failed_requirements_install_fails_until_a_restart(

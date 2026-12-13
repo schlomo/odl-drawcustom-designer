@@ -11,7 +11,10 @@ import { join } from 'node:path'
  *
  * Bumping the pin is a deliberate act: change STOCK_RELEASE, run the Python
  * legs, and read what broke in the companion's single coupling module
- * (custom_components/odl_designer/stock.py).
+ * (custom_components/odl_designer/stock.py). The full procedure is in
+ * docs/ha-companion.md ("Following stock releases"); `--check-latest`
+ * (npm run ha:stock:latest) fails while the pin is not upstream's latest
+ * release, which is what the Marketplace installs.
  */
 
 export interface StockRelease {
@@ -21,10 +24,13 @@ export interface StockRelease {
 }
 
 export const STOCK_RELEASE: StockRelease = {
-  version: '4.0.0',
-  url: 'https://github.com/OpenDisplay/Home_Assistant_Integration/releases/download/4.0.0/opendisplay.zip',
-  sha256: '7ceb4792ae2d576fb78ceb5f129e8622643cdc6ea18bd116da9a10b574e7abcc',
+  version: '4.3.0',
+  url: 'https://github.com/OpenDisplay/Home_Assistant_Integration/releases/download/4.3.0/opendisplay.zip',
+  sha256: '3759e157a127c602b1bbc2616319e83a3e4c30bd55b8df68b7a01c523891471f',
 }
+
+/** Redirects to `.../releases/tag/<version>` of upstream's latest release. */
+export const STOCK_LATEST_URL = 'https://github.com/OpenDisplay/Home_Assistant_Integration/releases/latest'
 
 export const STOCK_CACHE_DIR = '.cache/ha-stock'
 const MARKER = '.release-sha256'
@@ -95,7 +101,59 @@ export async function ensureStockIntegration(
   return root
 }
 
-if (import.meta.main) {
+export type ResolveUrl = (url: string) => Promise<string>
+
+/** Where `url` ends up after its redirects. */
+export async function resolveUrl(url: string): Promise<string> {
+  const response = await fetch(url)
+  if (!response.ok) throw new Error(`GET ${url} answered HTTP ${response.status}`)
+  return response.url
+}
+
+/** Upstream tagged `v3.0.1` once and `3.0.2` next: the same version scheme. */
+function withoutTagPrefix(tag: string): string {
+  return tag.replace(/^v(?=\d)/, '')
+}
+
+/** The version of upstream's latest release: the one a new user installs. */
+export async function latestStockVersion(resolve: ResolveUrl = resolveUrl): Promise<string> {
+  const resolved = await resolve(STOCK_LATEST_URL)
+  const version = /\/releases\/tag\/([^/?#]+)$/.exec(resolved)?.[1]
+  if (!version) throw new Error(`${STOCK_LATEST_URL} led to ${resolved}, which names no release`)
+  return withoutTagPrefix(version)
+}
+
+/** What to do about a pin that is not upstream's latest release, or null when it is. */
+export async function stockPinDrift(
+  release: StockRelease = STOCK_RELEASE,
+  resolve: ResolveUrl = resolveUrl,
+): Promise<string | null> {
+  const latest = await latestStockVersion(resolve)
+  if (latest === withoutTagPrefix(release.version)) return null
+  return (
+    `stock OpenDisplay ${latest} is the latest release, but the companion is tested against ` +
+    `${release.version}: bump STOCK_RELEASE in tools/haStock.ts (docs/ha-companion.md, "Following stock releases")`
+  )
+}
+
+/** `--check-latest`: report on the pin and return the process exit code. */
+export async function checkLatest(
+  release: StockRelease = STOCK_RELEASE,
+  resolve: ResolveUrl = resolveUrl,
+  report: Pick<Console, 'log' | 'error'> = console,
+): Promise<number> {
+  const drift = await stockPinDrift(release, resolve)
+  if (drift) {
+    report.error(drift)
+    return 1
+  }
+  report.log(`Stock OpenDisplay ${release.version} is the latest release`)
+  return 0
+}
+
+if (import.meta.main && process.argv.includes('--check-latest')) {
+  process.exitCode = await checkLatest()
+} else if (import.meta.main) {
   const root = await ensureStockIntegration(STOCK_CACHE_DIR)
   console.log(`Stock OpenDisplay ${STOCK_RELEASE.version} ready at ${root}`)
 }

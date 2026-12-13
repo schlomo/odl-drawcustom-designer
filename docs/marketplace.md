@@ -66,7 +66,7 @@ silent, the **code** settled it: Home Assistant 2026.12's
 
 ```json
 {
-  "name": "ODL Designer",
+  "name": "Visual Designer for OpenDisplay",
   "zip_release": true,
   "filename": "odl_designer.zip",
   "homeassistant": "2026.11.0",
@@ -171,6 +171,22 @@ folder), `country` (works everywhere), `hacs` (read but not compared).
    pads the logo onto a transparent square for the icons (no distortion) and
    keeps its aspect ratio for the logos, downscaling only;
    `ha/tests/test_brand_images.py` fails when the committed images are stale.
+   **Why the Marketplace page shows "icon not available" for a custom
+   repository (2026-12-13, read from Home Assistant 2026.12.0).** The
+   repository page asks `/api/brands/marketplace/<domain>/icon.png`
+   (`components/brands/__init__.py`, `BrandsMarketplaceView`). That view
+   serves the `brand/` folder of an integration only once it is *installed*
+   (`_serve_from_custom_integration`); for one that is not, it asks the
+   brands CDN (`brands.home-assistant.io/<domain>/icon.png`, then
+   `.../marketplace/<domain>/icon.png`) and, failing both, serves the
+   CDN's "icon not available" placeholder. A custom repository is in
+   neither CDN path (both answer 404 for `odl_designer`), and the shipped
+   zip does contain `brand/icon.png`, so nothing inside this repository can
+   change the page of a not-yet-installed custom repository: the icon
+   appears after installing it, or once the repository is in the Marketplace
+   catalog (how the CDN is fed from the catalog is not documented: UNVERIFIED).
+   Also UNVERIFIED on a live system: that the tile shows the icon after
+   install.
 6. **Local install exactly as the Marketplace does it (2026-12-05).**
    `APP_VERSION=9.8.7 node tools/createRelease.ts --dry-run`, twice:
    identical checksums for all three `.sha256` assets
@@ -179,7 +195,7 @@ folder), `country` (works everywhere), `hacs` (read but not compared).
    `extractall`, then `_check_loadable_manifest`, into a throwaway config
    next to stock 4.0.0 (from the pinned `opendisplay.zip`). A real
    `hass` 2026.12.0 started on it: config flow `user` → `create_entry`,
-   entry `loaded`, panel `odl-designer` (`custom`, "ODL Designer")
+   entry `loaded`, panel `odl-designer` (`custom`, "Visual Designer")
    registered, panel module and library served (HTTP 200),
    `manifest/get` reports version `9.8.7`, no `odl_designer` or
    `opendisplay` errors in the log.
@@ -189,7 +205,7 @@ folder), `country` (works everywhere), `hacs` (read but not compared).
 Every push to `main` cuts a release ([`releasing.md`](releasing.md)), and
 every release carries `odl_designer.zip`. The Marketplace gives each
 installed repository an update entity, so **every merge — docs, CI, demo,
-designer UI — shows up under Settings → Updates** as an ODL Designer
+designer UI — shows up under Settings → Updates** as a Visual Designer for OpenDisplay
 update, with GitHub's generated notes as its release notes. Users who want
 fewer can skip a version on the update entity. "Install another version"
 lists at most the last 30 releases (both the Marketplace and HACS request

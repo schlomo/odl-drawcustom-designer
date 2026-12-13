@@ -1,19 +1,23 @@
 [project]
 name = "odl-designer-homeassistant"
 version = "0.0.0"
-description = "Test and lint toolchain for the ODL Designer Home Assistant companion (custom_components/odl_designer)"
+description = "Test and lint toolchain for the Visual Designer for OpenDisplay Home Assistant companion (custom_components/odl_designer)"
 # Home Assistant's own floor.
 requires-python = ">=3.14.2"
 
 # The companion declares NO manifest requirements (ADR-019): it runs on the
 # libraries the stock `opendisplay` integration installs. These pins are
-# what the pinned stock release (tools/haStock.ts, 4.0.0) itself requires,
-# so the tests run on the stack a real install has.
-# tests/test_stock_release.py asserts they satisfy stock's manifest.
+# what the requirements of the pinned stock release (tools/haStock.ts, 4.3.0)
+# resolve to for a new install -- the newest versions they allow -- so the
+# tests run on the stack a real install has.
+# tests/test_stock_release.py asserts they satisfy stock's manifest; moving
+# them is part of bumping the pin (docs/ha-companion.md, "Following stock
+# releases").
 dependencies = [
-    "py-opendisplay[silabs-ota]==8.9.1",
+    "py-opendisplay[silabs-ota,usb]==8.16.0",
+    "epaper-dithering==7.1.0",
     "silabs-ble-ota==0.1.0",
-    "odl-renderer==0.5.15",
+    "odl-renderer==0.5.17",
 ]
 
 [dependency-groups]

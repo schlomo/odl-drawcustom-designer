@@ -95,7 +95,9 @@ async def ws_subscribe_displays(
 ) -> None:
     """Send the displays the panel may target, now and on every change."""
     if not hass.config_entries.async_loaded_entries(DOMAIN):
-        connection.send_error(msg["id"], "not_loaded", "ODL Designer is not set up")
+        connection.send_error(
+            msg["id"], "not_loaded", "Visual Designer for OpenDisplay is not set up"
+        )
         return
 
     # Coalesced: one build runs at a time, and any number of changes during

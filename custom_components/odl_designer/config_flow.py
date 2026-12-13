@@ -7,11 +7,11 @@ from typing import Any
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 
 from . import stock
-from .const import DOMAIN, TITLE
+from .const import DOMAIN, NAME
 
 
 class OdlDesignerConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Activate the ODL Designer panel."""
+    """Activate the Visual Designer panel."""
 
     VERSION = 1
 
@@ -25,5 +25,5 @@ class OdlDesignerConfigFlow(ConfigFlow, domain=DOMAIN):
                 description_placeholders={"problem": problem.problem},
             )
         if user_input is not None:
-            return self.async_create_entry(title=TITLE, data={})
+            return self.async_create_entry(title=NAME, data={})
         return self.async_show_form(step_id="user")
