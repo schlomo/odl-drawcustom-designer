@@ -723,6 +723,14 @@ export declare interface MountOptions {
     /** Initial drawcustom YAML payload (list of draw elements). */
     payload?: string;
     /**
+     * The name shown in the designer's header for this mount, for a host that
+     * presents the designer under a name of its own. Fixed at mount. Absent,
+     * the header shows the designer's own product name. Text only, trimmed; an
+     * empty or non-string title throws out of `mount()`. It never touches the
+     * host page's `document.title`.
+     */
+    title?: string;
+    /**
      * The host's own Load Demo, replacing the bundled showcase for this mount.
      * Fixed at mount — a stable value, not a push channel (ADR-018 pushes data
      * the shell paints, and a demo is loaded on a click, not painted). Absent
