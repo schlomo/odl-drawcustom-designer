@@ -9006,7 +9006,7 @@ function ie(e) {
 	return `${S}-${e}`;
 }
 // src/core/buildInfo.ts
-var ae = /* @__PURE__ */ new Set(["dev", "test"]), O = "feat/open-device-and-pr-zip", k = "8dd7e11", oe = "ab84261", se = "0.0.0-dev", ce = /^\d+\.\d+\.\d+$/;
+var ae = /* @__PURE__ */ new Set(["dev", "test"]), O = "feat/open-device-and-pr-zip", k = "855f010", oe = "386d651", se = "0.0.0-dev", ce = /^\d+\.\d+\.\d+$/;
 function le(e) {
 	return ce.test(e);
 }
