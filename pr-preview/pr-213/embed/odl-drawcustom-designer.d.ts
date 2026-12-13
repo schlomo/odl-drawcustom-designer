@@ -542,6 +542,16 @@ export declare interface HostTarget {
      * that declares it needs that handler, or the push is rejected.
      */
     details?: HostTargetDetails;
+    /**
+     * Declares that the host knows this target but cannot act on it right now
+     * ({@link HostTargetUnavailable}), with the reason. The target stays in the
+     * picker, marked, and can be selected like any other — it is still that
+     * display, so its `display` spec applies. While it is the selected one, the
+     * reason is shown in the status box under the picker. Nothing else changes:
+     * its id is reported as usual, and refusing to act on it is the host's own
+     * (an action's `disabledReason`). Absent: the target is available.
+     */
+    unavailable?: HostTargetUnavailable;
 }
 
 /**
@@ -582,6 +592,21 @@ export declare type HostTargetDetailsHandler = (targetId: string) => void;
  * A stable closure fixed at mount: ADR-018 pushes data, never functions.
  */
 export declare type HostTargetSelectedHandler = (targetId: string | null) => void;
+
+/**
+ * Why the host cannot act on a target it still lists (ADR-018 targets seam):
+ * a display that is asleep, restarting, waiting for a repair. This is the
+ * host's knowledge; a selected target that is simply missing from the list is
+ * the state the designer derives itself and words generically.
+ */
+export declare interface HostTargetUnavailable {
+    /**
+     * Shown as-is (surrounding whitespace trimmed), as plain text, in the
+     * status box under the picker: a full sentence in the host's words, saying
+     * what is wrong and, where it helps, what the user can do or expect.
+     */
+    reason: string;
+}
 
 /**
  * One shared variable's value as the designer's own template preview injects
