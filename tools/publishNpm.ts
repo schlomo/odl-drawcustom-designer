@@ -50,8 +50,9 @@ export const NPM_SOURCE_ASSET_NAMES = [
  * `gh release download` args for exactly the assets staging needs.
  * `--clobber` keeps a re-run from failing on files a previous attempt left
  * in the directory; the per-asset `--pattern` list avoids pulling LICENSE
- * and NOTICE, which are staged from the checkout, and the two `.sha256`
- * files, which the npm tarball does not ship.
+ * and NOTICE, which are staged from the checkout, the `.sha256` files,
+ * which the npm tarball does not ship, and the Home Assistant integration
+ * zip, which is a release-only asset.
  */
 export function ghReleaseDownloadArgs(tag: string, dir: string): string[] {
   return [

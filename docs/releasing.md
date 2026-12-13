@@ -156,10 +156,19 @@ separate one).
 Its shape is **one computation, then a fan-out**:
 
 ```
-version  ── computes the version ONCE and creates the tag + GitHub release
+version  ── computes the version ONCE, builds the library + the Home
+   │         Assistant integration zip, creates the tag + GitHub release
    ├── npm    ── publishes that version to npm
    └── pages  ── builds and deploys the standalone site at that version
 ```
+
+The GitHub release is also the **Home Assistant install channel**: it carries
+`odl_designer.zip`, which Home Assistant's Marketplace (HACS) downloads
+because the root [`hacs.json`](../hacs.json) says `zip_release: true`
+([Home Assistant integration zip](#home-assistant-integration-zip),
+[`marketplace.md`](marketplace.md)). So **every release is an integration
+update** offered to Home Assistant users — see
+[Release cadence](marketplace.md#release-cadence-every-merge-is-an-update).
 
 `npm` and `pages` both declare `needs: version` and **neither depends on the
 other**, so GitHub Actions runs them in parallel and a failure in one cannot
@@ -239,36 +248,61 @@ costs the same ~7 MB either way.
 3. [`node tools/createRelease.ts`](../tools/createRelease.ts), with
    `APP_VERSION` and `CREATE_RELEASE` from step 2's outputs — it **never
    computes a version of its own**, and fails loudly if either is missing or
-   malformed. It:
+   malformed. It (`buildReleaseAssets`):
    1. Builds the library (`npm run build:lib`) with that version injected.
-   2. Generates the release assets — `THIRD_PARTY.md` and the two `.sha256`
-      files ([`tools/thirdPartyNotices.ts`](../tools/thirdPartyNotices.ts),
+   2. Builds the Home Assistant integration from **that same library build**
+      (`npm run assemble:ha`: panel module + assembly, manifest `version`
+      stamped to `X.Y.Z`) and zips it
+      ([`tools/haIntegrationZip.ts`](../tools/haIntegrationZip.ts),
+      [below](#home-assistant-integration-zip)). Node only: the release job
+      needs no Python and no `uv`.
+   3. Generates the remaining assets — `THIRD_PARTY.md` and the three
+      `.sha256` files ([`tools/thirdPartyNotices.ts`](../tools/thirdPartyNotices.ts),
       [`tools/releaseChecksum.ts`](../tools/releaseChecksum.ts);
-      [Artifact contents](#artifact-contents)). Pure file assembly, no
-      network, so it happens **before** the irreversible step next.
-   3. When `create-release` is `true`, publishes the GitHub release:
+      [Artifact contents](#artifact-contents)). Steps 1–3 are pure file
+      assembly, no network, so they happen **before** the irreversible step
+      next.
+   4. When `create-release` is `true`, publishes the GitHub release with
+      every name in `RELEASE_ASSET_NAMES`, in that order:
       ```bash
       gh release create "vX.Y.Z" \
         dist-lib/odl-drawcustom-designer.js dist-lib/odl-drawcustom-designer.d.ts \
         LICENSE NOTICE dist-lib/THIRD_PARTY.md \
         dist-lib/odl-drawcustom-designer.js.sha256 dist-lib/odl-drawcustom-designer.d.ts.sha256 \
+        dist-ha/odl_designer.zip dist-ha/odl_designer.zip.sha256 \
         --title "vX.Y.Z" --generate-notes --target "$GITHUB_SHA"
       ```
       This single command **creates the `vX.Y.Z` tag** (pointed at the exact
       commit that was gated, via `--target "$GITHUB_SHA"`) **and** the
       GitHub release — no separate tag push, no bump commit, no write back
       to `main` at all.
-   4. When `create-release` is `false`, it **reconciles** instead — see
+   5. When `create-release` is `false`, it **reconciles** instead — see
       below. It does not simply exit.
+
+   **Dry run on a laptop:** `APP_VERSION=9.9.9 node tools/createRelease.ts
+   --dry-run` runs the same `buildReleaseAssets` and prints every asset with
+   its path and the three checksums, then stops — no tag, no release, no
+   `GITHUB_SHA` or `GH_TOKEN` needed. Run it twice and compare the
+   checksums to check reproducibility before a merge.
 
 #### Reconciling an `already-released` tag
 
-`gh release create` creates the tag and the release, then uploads the seven
-assets **one at a time**. It is not atomic. If an upload dies, the tag exists
-and is reachable from HEAD, so every later run's `releaseVersion.ts` reports
-`already-released` — and a `createRelease.ts` that merely exited there would
-leave the GitHub release permanently incomplete while npm and Pages sailed
-past it. npm reconciles itself against the registry; the release needs this
+`gh release create` with assets is **not one atomic step**, but it does not
+leave a half-uploaded *published* release either. Since gh 2.x (verified
+against `pkg/cmd/release/create/create.go`, `draftWhileUploading`; the
+`ubuntu-latest` runner ships gh 2.106) it creates the release as a **draft**,
+uploads the assets concurrently, and **publishes only after every upload
+succeeded** — publishing is what creates the tag for `--target`. If an
+upload or the publish fails, it deletes the draft. So a failed creation
+normally leaves **no tag**, and the re-run takes the ordinary create path.
+
+What can still leave a tag whose release is missing assets: an asset
+deleted or replaced by hand, a release created by an older tool, or a run
+killed between publish and exit. Every later run's `releaseVersion.ts` then
+reports `already-released` — and a `createRelease.ts` that merely exited
+there would leave the GitHub release permanently incomplete while npm and
+Pages sailed past it. npm reconciles itself against the registry; the
+release needs this
 (Copilot review on [PR #183](https://github.com/schlomo/odl-drawcustom-designer/pull/183)).
 
 So the `already-released` path reads the release back
@@ -285,9 +319,12 @@ So the `already-released` path reads the release back
   (verified: two runs, identical sha256s), so a disagreement is a real
   anomaly — a moved tag, a different toolchain, a hand-edited asset — and
   must be surfaced rather than clobbered over bytes a consumer may already
-  have downloaded and verified. Only the two tiny `.sha256` assets are
-  fetched for this; their contents *are* the digests of the two big
-  binaries, so it checks those without downloading 5.7 MB.
+  have downloaded and verified. The same holds for `odl_designer.zip`: the
+  zip writer is byte-reproducible (below) and its inputs are the same
+  library build plus tracked files. Only the three tiny `.sha256` assets
+  (`RELEASE_CHECKSUM_ASSET_NAMES`) are fetched for this; their contents
+  *are* the digests of the big assets, so it checks those without
+  downloading megabytes.
 - **A tag with no release fails loudly.** The pipeline cannot produce that
   state, so it means the release was deleted outside it. Recreating it would
   regenerate notes over a range someone deliberately changed and would
@@ -395,6 +432,43 @@ changelog (summarizing the merged PRs since the previous tag) is an
 anticipated upgrade path: `tools/createRelease.ts`'s structure leaves room
 to swap in a different notes step later without restructuring the pipeline.
 
+## Home Assistant integration zip
+
+`odl_designer.zip` (+ `odl_designer.zip.sha256`) is the installable
+companion integration ([ADR-019](adr/ADR-019-ha-companion-integration.md),
+[`ha-companion.md`](ha-companion.md)), built by
+[`tools/haIntegrationZip.ts`](../tools/haIntegrationZip.ts) from
+`dist-ha/custom_components/odl_designer/`
+([`tools/assembleHaIntegration.ts`](../tools/assembleHaIntegration.ts)).
+`npm run build:ha` builds it too (`zip:ha`), so the Python tests check the
+same zip the release attaches.
+
+- **Layout:** the integration's files at the zip **root** (`manifest.json`,
+  `__init__.py`, `frontend/…`, `brand/…`, `LICENSE`, `NOTICE`,
+  `THIRD_PARTY.md`). Home Assistant's Marketplace (and HACS) extract the
+  asset **into** `custom_components/odl_designer/` — read in Home Assistant
+  2026.12's `homeassistant/components/marketplace/repositories/base.py`
+  (`async_download_zip_file`: `zip_file.extractall(self.content.path.local)`)
+  and in [hacs/integration](https://github.com/hacs/integration)'s
+  `repositories/base.py`. Stock OpenDisplay's own `opendisplay.zip` has the
+  same layout.
+- **Byte-reproducible:** entries sorted by name, every timestamp
+  1980-01-01 00:00, every file Unix `0644`, no extra fields, no directory
+  entries, deflate by `pako` (pure JavaScript, already a dependency — the
+  output does not depend on the platform's native zlib, whose SIMD paths
+  differ per CPU). No `zip` binary: Info-ZIP writes host-specific extra
+  fields. A golden-digest test (`tests/tools/haIntegrationZip.test.ts`)
+  pins the writer's bytes, so the same value must come out on macOS and on
+  CI's Linux. After a deliberate `pako` upgrade (or writer change) that
+  alters the bytes, re-measure the digest and commit it with the bump.
+- **Refuses loudly:** a manifest or `frontend/build.json` not stamped with
+  the release version; a missing `manifest.json`, `brand/icon.png`, panel,
+  library, `LICENSE`, `NOTICE` or `THIRD_PARTY.md`; development leftovers
+  (`__pycache__`, `*.pyc`, `*.map`, dotfiles); anything that is not a
+  regular file.
+- **Not on npm, not on Pages:** `tools/publishNpm.ts` downloads only the
+  assets it names (`NPM_SOURCE_ASSET_NAMES`, tested to exclude the zip).
+
 ## Artifact contents
 
 - `odl-drawcustom-designer.js` — the single self-contained ESM (React,
@@ -456,9 +530,13 @@ to swap in a different notes step later without restructuring the pipeline.
   this generated file is scoped to what's actually inside the published
   artifact.
 
-All five non-checksum files are attached to the GitHub release and included
-in the published npm package (the checksums are omitted from the npm package —
-redundant once npm's own tarball integrity hash covers it).
+- `odl_designer.zip` / `odl_designer.zip.sha256` — the Home Assistant
+  integration ([above](#home-assistant-integration-zip)); release only.
+
+The five library-side non-checksum files are attached to the GitHub release
+and included in the published npm package (the checksums are omitted from
+the npm package — redundant once npm's own tarball integrity hash covers
+it). The integration zip is attached to the release only.
 
 ## npm
 
@@ -694,16 +772,20 @@ anything.
 | What failed | State afterwards | Recovery | What a re-run does |
 |---|---|---|---|
 | `version` — gate red (`npm test` / `npm run lint`) | Nothing tagged, nothing published, site unchanged | Fix the code and push (or `workflow_dispatch` once fixed) | Recomputes the version from tag ancestry — the version is derived, never stored, so nothing is stale |
-| `version` — `build:lib` or asset generation | Nothing tagged (those steps run **before** `gh release create`) | Re-run the job | Same as above |
-| `version` — `gh release create`, before the tag was made | Nothing tagged | Re-run the job | Recomputes the same version and retries the creation |
-| `version` — `gh release create`, **after** the tag was made but mid asset upload | Tag + an **incomplete** release exist | Re-run the job | The tag is now reachable from HEAD → `already-released` → **reconciles**: reads the release back and uploads exactly the missing assets (`gh release upload --clobber`) |
+| `version` — `build:lib`, `assemble:ha`, the zip or asset generation | Nothing tagged (those steps run **before** `gh release create`) | Re-run the job | Same as above |
+| `version` — `gh release create` (an upload or the publish failed) | Nothing tagged, nothing published: gh uploads into a **draft** and deletes it on failure (if that cleanup also fails, an orphan draft remains — harmless, delete it by hand) | Re-run the job | Recomputes the same version and retries the creation |
+| A published release that is **missing an asset** (deleted by hand, created by an older tool, run killed after publish) | Tag + an **incomplete** release. If `odl_designer.zip` is the missing one, Home Assistant installs and updates of that version fail ("file not downloaded") — the Marketplace offers the newest release, whatever it carries | Re-run the job (or `workflow_dispatch` if HEAD is that tag) **promptly** | The tag is reachable from HEAD → `already-released` → **reconciles**: reads the release back and uploads exactly the missing assets (`gh release upload --clobber`) |
+| A release whose integration zip installs but is **broken** (found after release) | Home Assistant users are offered the broken version | Fix forward (merge the fix; the next release supersedes it). To stop offering it meanwhile, mark that GitHub release **pre-release** by hand — the Marketplace offers pre-releases only to users who opted in. Never delete it (a tag without a release fails the reconcile loudly, by design) | — |
 | `npm` | Tag + release exist; **site still deploys** (parallel job, unaffected) | Re-run failed jobs | `tools/publishNpm.ts` asks the registry for that version, gets a 404, downloads the release assets and publishes them |
 | `pages` | Tag + release exist; **npm still publishes** (parallel job, unaffected) | Re-run failed jobs | Rebuilds the site at the same `APP_VERSION` and redeploys — deploying identical content again is harmless |
 | both publishes | Tag + release exist | Re-run failed jobs | Both re-run, again in parallel, each idempotent |
 
-**`gh release create` is not atomic** — it makes the tag and release, then
-uploads assets one by one. That is why the fourth row exists and why the
-`already-released` path reconciles rather than exiting; see
+**`gh release create` is not one atomic step** — draft, concurrent uploads,
+publish, as separate API calls — but it never publishes a release before
+all its assets are uploaded, so there is no window in which the newest
+published release lacks the zip. The `already-released` path still
+**reconciles rather than exiting**, because a published release can lose an
+asset in other ways (the fourth row); see
 [Reconciling an `already-released` tag](#reconciling-an-already-released-tag).
 
 **Re-runs and workflow artifacts.** The three `upload-artifact` steps left in
@@ -736,8 +818,8 @@ the release path depends on artifacts at all any more (see
 - **GitHub release** — the `version` job creates one only when the version
   has no tag reachable from HEAD. A re-run after a successful creation sees
   `already-released` and creates nothing, but does **reconcile** the
-  release's assets, so a creation that died mid-upload is repaired rather
-  than frozen. Running it again after that is a no-op.
+  release's assets, so a published release that is missing one is
+  repaired rather than frozen. Running it again after that is a no-op.
 - **Pages** — a deploy of the same `dist/` is a no-op commit on `gh-pages`.
 
 **The one gap, stated plainly.** The npm job reconciles *this run's*
@@ -867,6 +949,15 @@ release since. The decision logic is covered by unit tests
 job outputs, artifact hand-off) is new as of 2026-09-01 and cannot be
 exercised outside GitHub Actions — it is verified for the first time by the
 first real push to `main` after it merges.
+
+**Home Assistant zip (2026-12-05):** the zip writer, the asset list, the
+reconcile rules for the new assets and the Marketplace-style install are
+unit-tested (`tests/tools/haIntegrationZip.test.ts`,
+`tests/tools/createRelease.test.ts`, `ha/tests/test_release_package.py`),
+and `--dry-run` was run twice locally with identical checksums. What only
+the first real release proves — nine assets uploaded from the blobless
+`version` job, and a Marketplace install from the real release URL — is
+listed in [`marketplace.md`](marketplace.md#provable-only-at-the-first-release).
 
 ## One-shot setup (completed)
 

@@ -140,8 +140,8 @@ jobs:
       - run: npm run test:ha:min
 
   # Home Assistant's own validators for the integration. hassfest reads the
-  # source tree's manifest; the Marketplace (HACS) validation is staged:
-  # docs/marketplace.md lists which of its checks PR 2 must turn back on.
+  # source tree's manifest; the HACS action runs every check with nothing
+  # ignored -- the catalog accepts no ignores (docs/marketplace.md).
   ha-validate:
     if: github.event.action != 'closed'
     runs-on: ubuntu-latest
@@ -150,12 +150,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: home-assistant/actions/hassfest@master
+      # On a pull request the HACS action validates the PR's HEAD repository
+      # (hacs/integration action/action.py: pull_request.head.repo), so for a
+      # fork it would check the fork's description/issues/topics and fail for
+      # reasons the contributor cannot fix here. Same-repo PRs only; hassfest
+      # above still runs for forks.
       - uses: hacs/action@22.5.0
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         with:
           category: integration
-          # Until PR 2: no hacs.json yet (deliberately: no release zip
-          # exists to install) -- docs/marketplace.md.
-          ignore: hacsjson
 
   preview:
     if: github.event.pull_request.head.repo.full_name == github.repository
