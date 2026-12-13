@@ -9006,7 +9006,7 @@ function ie(e) {
 	return `${S}-${e}`;
 }
 // src/core/buildInfo.ts
-var ae = /* @__PURE__ */ new Set(["dev", "test"]), oe = "main", O = "7843225", se = "7843225", ce = "3.10.1", le = /^\d+\.\d+\.\d+$/;
+var ae = /* @__PURE__ */ new Set(["dev", "test"]), oe = "main", O = "7256440", se = "7256440", ce = "3.10.2", le = /^\d+\.\d+\.\d+$/;
 function k(e) {
 	return le.test(e);
 }
