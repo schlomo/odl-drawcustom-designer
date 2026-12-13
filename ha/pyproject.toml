@@ -1,0 +1,73 @@
+[project]
+name = "odl-designer-homeassistant"
+version = "0.0.0"
+description = "Test and lint toolchain for the ODL Designer Home Assistant companion (custom_components/odl_designer)"
+# Home Assistant's own floor.
+requires-python = ">=3.14.2"
+
+# The companion declares NO manifest requirements (ADR-019): it runs on the
+# libraries the stock `opendisplay` integration installs. These pins are
+# what the pinned stock release (tools/haStock.ts, 4.0.0) itself requires,
+# so the tests run on the stack a real install has.
+# tests/test_stock_release.py asserts they satisfy stock's manifest.
+dependencies = [
+    "py-opendisplay[silabs-ota]==8.9.1",
+    "silabs-ble-ota==0.1.0",
+    "odl-renderer==0.5.15",
+]
+
+[dependency-groups]
+# One group per test leg. pytest-homeassistant is published from Home
+# Assistant core, one release per HA release, and pins homeassistant (and
+# pytest, ...) exactly: picking its version is picking the HA version.
+#
+#   dev     the HA release the companion is developed against
+#   min-ha  the floor the companion supports (first pytest-homeassistant)
+#
+# `bluetooth` extra: stock `opendisplay` depends on bluetooth_adapters, so
+# every test sets up the real bluetooth stack. `dbus-fast`:
+# mock_bluetooth_adapters forces the Linux adapter path even on macOS.
+# `home-assistant-frontend`: the companion depends on frontend/panel_custom.
+dev = [
+    "pytest-homeassistant[bluetooth]==2026.12.0",
+    "pytest-xdist",
+    "ruff==0.15.17",
+    "dbus-fast",
+    "home-assistant-frontend",
+]
+min-ha = [
+    "pytest-homeassistant[bluetooth]==2026.11.0",
+    "pytest-xdist",
+    "ruff==0.15.17",
+    "dbus-fast",
+    "home-assistant-frontend",
+]
+
+[tool.uv]
+package = false
+conflicts = [[{ group = "dev" }, { group = "min-ha" }]]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+# The integrations under test are put on sys.path by tests/conftest.py:
+# the ASSEMBLED companion (dist-ha/) and the pinned stock release
+# (.cache/ha-stock/), never the source tree -- the tested bytes are the
+# shipped bytes.
+pythonpath = ["."]
+norecursedirs = [".git", ".venv"]
+addopts = "-p no:respx"
+
+[tool.ruff]
+target-version = "py314"
+extend-include = ["../custom_components/odl_designer/*.py"]
+
+[tool.ruff.lint]
+select = ["ASYNC", "B", "C4", "D", "E", "F", "I", "LOG", "PT", "RET", "RUF", "SIM", "T20", "TRY", "UP", "W"]
+ignore = ["D202", "D203", "D213", "E501", "TRY003", "TRY300"]
+
+[tool.ruff.lint.isort]
+force-sort-within-sections = true
+known-first-party = ["custom_components", "tests"]
+combine-as-imports = true

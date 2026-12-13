@@ -1,5 +1,6 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useContext, useEffect, useState } from 'react'
 import { hasTemplateSyntax, isTemplateStoredValue } from '../../../core'
+import { FieldDraftContext } from '../../lib/fieldDrafts'
 
 interface UseDeferredTemplateEditOptions {
   value: unknown
@@ -23,14 +24,30 @@ export function useDeferredTemplateEdit({
   const storedTemplate = typeof value === 'string' && isTemplateStoredValue(value)
   const [pendingTemplate, setPendingTemplate] = useState(false)
   const [draft, setDraft] = useState<string | null>(null)
+  // What the draft started as: opening the editor (a starter, the stored
+  // text) is not an edit — only typing that changes it is.
+  const [draftStart, setDraftStart] = useState<string | null>(null)
 
   const inTemplateMode = storedTemplate || pendingTemplate
-  const displayValue = draft ?? (value == null ? '' : String(value))
+  const storedText = value == null ? '' : String(value)
+  const displayValue = draft ?? storedText
+
+  // An uncommitted draft is unsaved work: tell the shell once the user has
+  // typed into it, and stop telling it once it is gone.
+  const reportDraft = useContext(FieldDraftContext)
+  const [token] = useState(() => ({}))
+  const dirty = draft !== null && draft !== draftStart
+  useEffect(() => {
+    if (dirty) reportDraft?.(token, 'dirty')
+    else reportDraft?.(token, 'clean')
+  }, [dirty, draft, reportDraft, token])
+  useEffect(() => () => reportDraft?.(token, 'clean'), [reportDraft, token])
 
   const beginTemplate = useCallback(
     (starter: string) => {
       setPendingTemplate(true)
       setDraft(starter)
+      setDraftStart(starter)
       onBeginEdit?.()
     },
     [onBeginEdit],
@@ -38,8 +55,11 @@ export function useDeferredTemplateEdit({
 
   const focusTemplate = useCallback(() => {
     onBeginEdit?.()
+    // Focusing an open draft keeps it, and keeps what it started as.
+    if (draft !== null) return
     setDraft(displayValue)
-  }, [displayValue, onBeginEdit])
+    setDraftStart(displayValue)
+  }, [displayValue, draft, onBeginEdit])
 
   const commitTemplateBlur = useCallback(
     (raw: string, commitScalar: (raw: string) => void) => {
@@ -55,6 +75,7 @@ export function useDeferredTemplateEdit({
       }
       setPendingTemplate(false)
       setDraft(null)
+      setDraftStart(null)
       onEndEdit?.()
     },
     [onChange, onEndEdit],
@@ -65,9 +86,12 @@ export function useDeferredTemplateEdit({
   }, [])
 
   const cancelTemplate = useCallback(() => {
+    // Synchronously, before whatever the caller commits next stamps its own edit.
+    reportDraft?.(token, 'discarded')
     setPendingTemplate(false)
     setDraft(null)
-  }, [])
+    setDraftStart(null)
+  }, [reportDraft, token])
 
   return {
     storedTemplate,

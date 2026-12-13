@@ -1,0 +1,203 @@
+"""Everything the companion knows about the stock `opendisplay` integration.
+
+The stock integration (github.com/OpenDisplay/Home_Assistant_Integration)
+publishes no API for its displays, so the companion reads private state:
+the device config the stock integration caches in its config entries. ALL
+knowledge of that private layout lives in this module and nowhere else.
+When the layout is not what this module expects it raises
+`StockLayoutError` naming the entry and the missing piece -- it never
+degrades to a guessed display. ha/tests/test_displays.py runs this
+module against entries the real, pinned stock release set up.
+
+Note the name clash: Home Assistant core ships its own, smaller
+`opendisplay` integration (no `drawcustom`, no cached device config). The
+companion needs the custom one, which overrides it.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+import importlib
+from typing import TYPE_CHECKING, Any
+
+from awesomeversion import AwesomeVersion
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.device_registry import CONNECTION_BLUETOOTH
+from homeassistant.loader import (
+    Integration,
+    IntegrationNotFound,
+    async_get_integration,
+)
+from homeassistant.requirements import (
+    RequirementsNotFound,
+    async_get_integration_with_requirements,
+)
+
+if TYPE_CHECKING:
+    from opendisplay import GlobalConfig
+
+STOCK_DOMAIN = "opendisplay"
+STOCK_MIN_VERSION = AwesomeVersion("4.0.0")
+# Libraries the companion imports that only stock's requirements install.
+# Nothing in this module or in the package `__init__` imports them at module
+# level: the stock check must be able to run, and to say what is wrong, on
+# a Home Assistant where they are absent.
+STOCK_LIBRARIES = ("opendisplay", "opendisplay.models.config_json", "odl_renderer")
+
+_CACHED_STATE = "cached_state"
+_CONFIG = "config"
+
+
+class StockLayoutError(HomeAssistantError):
+    """The stock integration's private state is not laid out as expected."""
+
+
+class DisplayNotAvailable(HomeAssistantError):
+    """A device id does not name a loaded stock display."""
+
+
+@dataclass(frozen=True)
+class StockProblem:
+    """Why the companion cannot work: a translation key and its `problem` text."""
+
+    translation_key: str
+    problem: str
+
+
+def _is_fork(integration: Integration) -> bool:
+    """Recognise the designer fork, which installs under the stock domain.
+
+    Its release builds stamp `(fork: owner/repo)` into the manifest name;
+    every build of it, source installs included, carries a `designer/`
+    package that stock does not have. Its versions (`4.0.0-designer-v2.42`)
+    sort below 4.0.0, so without this the user would read "too old".
+    """
+    return "(fork:" in integration.name or (integration.file_path / "designer").is_dir()
+
+
+async def async_stock_problem(hass: HomeAssistant) -> StockProblem | None:
+    """Return why the stock integration is unusable, or None once it is usable.
+
+    "Usable" includes its libraries: they are installed through stock's own
+    requirements (never the built-in integration's) and then imported, so
+    everything the companion imports afterwards is known to load.
+    """
+    try:
+        integration = await async_get_integration(hass, STOCK_DOMAIN)
+    except IntegrationNotFound:
+        return StockProblem("stock_missing", "not installed")
+    if integration.is_built_in:
+        return StockProblem(
+            "stock_missing",
+            "only the built-in Home Assistant OpenDisplay integration is installed",
+        )
+    if await hass.async_add_executor_job(_is_fork, integration):
+        return StockProblem("stock_fork", f"{integration.name} {integration.version}")
+    if integration.version is None or integration.version < STOCK_MIN_VERSION:
+        return StockProblem(
+            "stock_missing",
+            f"version {integration.version} is older than {STOCK_MIN_VERSION}",
+        )
+    try:
+        await async_get_integration_with_requirements(hass, STOCK_DOMAIN)
+    except RequirementsNotFound as err:
+        # HA remembers a failed pip install (`install_failure_history`) and
+        # refuses later attempts without running pip until a restart, so a
+        # setup retry could never succeed: say so instead.
+        return StockProblem(
+            "stock_requirements", f"its requirements could not be installed: {err}"
+        )
+    for name in STOCK_LIBRARIES:
+        try:
+            await hass.async_add_import_executor_job(importlib.import_module, name)
+        except ImportError as err:
+            return StockProblem(
+                "stock_missing", f"its library {name} cannot be imported: {err}"
+            )
+    return None
+
+
+def loaded_entries(hass: HomeAssistant) -> list[ConfigEntry]:
+    """Return the stock config entries that are set up."""
+    return hass.config_entries.async_loaded_entries(STOCK_DOMAIN)
+
+
+def display_config(entry: ConfigEntry) -> GlobalConfig:
+    """Return the device config the stock integration cached for `entry`."""
+    cached: Any = entry.data.get(_CACHED_STATE)
+    if not isinstance(cached, dict) or _CONFIG not in cached:
+        raise StockLayoutError(
+            f"OpenDisplay entry '{entry.title}' has no data['{_CACHED_STATE}']"
+            f"['{_CONFIG}']; the installed opendisplay integration stores its "
+            "device config differently than this ODL Designer version expects"
+        )
+    # Function-level: see STOCK_LIBRARIES. Imported by async_stock_problem first.
+    from opendisplay.models.config_json import config_from_json
+
+    try:
+        config = config_from_json(cached[_CONFIG])
+    except (KeyError, TypeError, ValueError) as err:
+        raise StockLayoutError(
+            f"OpenDisplay entry '{entry.title}' has a cached device config "
+            f"py-opendisplay cannot parse: {err!r}"
+        ) from err
+    if not config.displays:
+        raise StockLayoutError(f"OpenDisplay entry '{entry.title}' has no display")
+    return config
+
+
+def device_for_entry(hass: HomeAssistant, entry: ConfigEntry) -> dr.DeviceEntry:
+    """Return the device registry entry the stock integration made for `entry`."""
+    address = entry.unique_id
+    registry = dr.async_get(hass)
+    for device in dr.async_entries_for_config_entry(registry, entry.entry_id):
+        if (CONNECTION_BLUETOOTH, address) in device.connections:
+            return device
+    raise StockLayoutError(
+        f"OpenDisplay entry '{entry.title}' has no device with Bluetooth "
+        f"connection {address}"
+    )
+
+
+def is_stock_device_event(hass: HomeAssistant, data: Mapping[str, Any]) -> bool:
+    """Return whether a device registry event concerns a stock entry's device.
+
+    Checks the device's config entries now, before a removal (`device`) and
+    before an update moved it (`changes`).
+    """
+    stock_ids = {
+        entry.entry_id for entry in hass.config_entries.async_entries(STOCK_DOMAIN)
+    }
+    if not stock_ids:
+        return False
+    entries: set[str] = set()
+    if (device := dr.async_get(hass).async_get(data["device_id"])) is not None:
+        entries |= device.config_entries
+    entries.update(data.get("device", {}).get("config_entries", ()))
+    entries.update(data.get("changes", {}).get("config_entries", ()))
+    return not stock_ids.isdisjoint(entries)
+
+
+def entry_for_device(hass: HomeAssistant, device_id: str) -> ConfigEntry:
+    """Return the loaded stock entry behind a device id, as `drawcustom` resolves it."""
+    device = dr.async_get(hass).async_get(device_id)
+    if device is None:
+        raise DisplayNotAvailable(f"unknown device_id: {device_id}")
+    address = next(
+        (value for kind, value in device.connections if kind == CONNECTION_BLUETOOTH),
+        None,
+    )
+    entry = (
+        hass.config_entries.async_entry_for_domain_unique_id(STOCK_DOMAIN, address)
+        if address
+        else None
+    )
+    if entry is None or entry.state is not ConfigEntryState.LOADED:
+        raise DisplayNotAvailable(
+            f"device {device_id} is not a loaded OpenDisplay display"
+        )
+    return entry

@@ -111,6 +111,52 @@ jobs:
           # in auto-release.yml's `pages` job).
           overwrite: true
 
+  # Home Assistant companion integration (ADR-019): assembled exactly as a
+  # release would assemble it, then both Python test legs (HA dev release and
+  # the supported floor) against the pinned stock OpenDisplay release. Part
+  # of the merge gate like `checks`; all logic lives in the npm scripts.
+  ha-companion:
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: ha/uv.lock
+
+      - run: npm ci
+      - run: npm run build:ha
+      - run: npm run lint:ha
+      - run: npm run test:ha
+      - run: npm run test:ha:min
+
+  # Home Assistant's own validators for the integration. hassfest reads the
+  # source tree's manifest; the Marketplace (HACS) validation is staged:
+  # docs/marketplace.md lists which of its checks PR 2 must turn back on.
+  ha-validate:
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: home-assistant/actions/hassfest@master
+      - uses: hacs/action@22.5.0
+        with:
+          category: integration
+          # Until PR 2: no hacs.json yet (deliberately: no release zip
+          # exists to install) -- docs/marketplace.md.
+          ignore: hacsjson
+
   preview:
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest

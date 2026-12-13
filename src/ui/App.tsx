@@ -16,6 +16,7 @@ import { StatusBanner } from './components/StatusBanner'
 import { YamlPanel } from './components/YamlPanel'
 import { remapSelectedIndex } from './editor/yamlElementsSync'
 import { collectKnownFontKeys } from './lib/known-font-keys'
+import { FieldDraftContext } from './lib/fieldDrafts'
 import { copyTextToClipboard } from './lib/export-download'
 import {
   CLEAR_ALL_INVALID_CONFIRM_MESSAGE,
@@ -195,6 +196,11 @@ export function App({ bootstrap, host }: AppProps) {
     clearElements,
     loadDemo,
     importNormalization,
+    persistenceNotice,
+    isWorkPersisted,
+    reportFieldDraft,
+    flushPendingWrites,
+    persistLocally,
     dismissImportNormalization,
     nudgeSelectedElements,
     selectAllInRect,
@@ -228,6 +234,20 @@ export function App({ bootstrap, host }: AppProps) {
   useEffect(() => {
     elementsRef.current = elements
   }, [elements])
+
+  // A hidden page may never run another timer, or come back at all: write
+  // the committed work away at once. Focus and a field's draft are left
+  // alone — tabbing away is not leaving, and a draft already counts as
+  // unsaved work for the unload guard.
+  useEffect(() => {
+    if (!persistLocally) return
+    const keepWhenHidden = () => {
+      if (document.visibilityState !== 'hidden') return
+      flushPendingWrites()
+    }
+    document.addEventListener('visibilitychange', keepWhenHidden)
+    return () => document.removeEventListener('visibilitychange', keepWhenHidden)
+  }, [flushPendingWrites, persistLocally])
 
   // The one payload read the designer hands outward (issue #104, #108): the
   // pending YAML-editor debounce is flushed first, so a read never lags text
@@ -293,13 +313,14 @@ export function App({ bootstrap, host }: AppProps) {
       lastEditAt,
       payloadRevision,
       selectedElementCount: selectedIndices.length,
+      persisted: isWorkPersisted(),
     }
     if (!yamlBlocked) {
       return Object.freeze(base)
     }
     const summary = summarizeStatusMessages(yamlStatusMessages) ?? 'YAML document is invalid'
     return Object.freeze({ ...base, yamlErrorSummary: firstLineOf(summary) })
-  }, [getEditStatus, selectedIndices.length, yamlBlocked, yamlStatusMessages])
+  }, [getEditStatus, isWorkPersisted, selectedIndices.length, yamlBlocked, yamlStatusMessages])
 
   // Host-facing read (issue #133 review, MAJOR 3): flushes a pending
   // debounced YAML edit first, exactly like `readCurrentPayload` does for
@@ -489,6 +510,7 @@ export function App({ bootstrap, host }: AppProps) {
     renderPreview: host.renderPreview,
     readPayload: readCurrentPayload,
     ditherMode: canvas.previewDitherMode,
+    colorMode: canvas.colorMode,
     display: previewDisplayGeometry,
     targetId: activeTargetId ?? undefined,
     variables: previewVariables,
@@ -642,7 +664,7 @@ export function App({ bootstrap, host }: AppProps) {
             height: canvasSnapshot.height,
             rotation: canvasSnapshot.rotation,
           }),
-          render: Object.freeze({ dither: canvasSnapshot.previewDitherMode }),
+          render: Object.freeze({ dither: canvasSnapshot.previewDitherMode, colorMode: canvasSnapshot.colorMode }),
           // Ref-live like the rest (`getVariablesSnapshot`/`getElementsSnapshot`),
           // through the same builder the preview memo uses; `reportVariables`
           // freezes its result.
@@ -851,6 +873,7 @@ export function App({ bootstrap, host }: AppProps) {
   }
 
   return (
+    <FieldDraftContext.Provider value={reportFieldDraft}>
     <div className={host.fill === 'viewport' ? shell.app : shell.appEmbedded}>
       <header className={shell.header}>
         <div ref={headerRowRef} className="flex items-center gap-4">
@@ -917,6 +940,8 @@ export function App({ bootstrap, host }: AppProps) {
       {elementAddNotice != null ? (
         <StatusBanner message={elementAddNotice} />
       ) : null}
+
+      {persistenceNotice != null ? <StatusBanner message={persistenceNotice} /> : null}
 
       {importNormalizationMessage != null ? (
         <StatusBanner
@@ -1067,5 +1092,6 @@ export function App({ bootstrap, host }: AppProps) {
         />
       </div>
     </div>
+    </FieldDraftContext.Provider>
   )
 }

@@ -10,7 +10,7 @@ export function CanvasPlaceholder({ summary }: CanvasPlaceholderProps) {
     >
       <h2 className="text-sm font-medium uppercase tracking-wide text-slate-400">Canvas</h2>
       <div className="mt-4 flex flex-1 items-center justify-center rounded-md border border-dashed border-slate-600 bg-white text-slate-900">
-        <p className="px-4 text-center text-sm">{summary}</p>
+        <p className="min-w-0 px-4 text-center text-sm [overflow-wrap:anywhere]">{summary}</p>
       </div>
     </section>
   )

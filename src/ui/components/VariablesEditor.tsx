@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import type { DrawElement } from '../../core'
 import { scanPayloadForTemplates } from '../../core'
 import { shell } from '../styles/shell'
+import { DRAFT_FIELDS_ATTRIBUTE } from '../lib/fieldDrafts'
 import type { PanelListScope } from './PanelScopeToggle'
 
 interface VariablesEditorProps {
@@ -102,6 +103,7 @@ export function VariablesEditor({
                   defaultValue={name}
                   onBlur={(event) => onRenameVariable?.(name, event.target.value)}
                   aria-label={`Variable name ${name}`}
+                  {...{ [DRAFT_FIELDS_ATTRIBUTE]: '' }}
                 />
               )}
               <input

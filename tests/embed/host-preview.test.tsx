@@ -375,6 +375,18 @@ describe('display preview provider (issue #109)', () => {
     expect(second.render.dither).toBe(2)
   })
 
+  it('tells the provider the colour mode the user picked for an unpinned design', async () => {
+    const renderPreview = vi.fn(async () => pngBlob('host-render'))
+    mountRaw({ payload: PAYLOAD, renderPreview })
+
+    const colorMode = designer().getByLabelText('Color mode') as HTMLSelectElement
+    fireEvent.change(colorMode, { target: { value: 'four' } })
+    fireEvent.click(previewToggle())
+
+    await waitFor(() => expect(renderPreview).toHaveBeenCalledTimes(1))
+    expect(contextOf(renderPreview.mock.calls[0]).render.colorMode).toBe('four')
+  })
+
   it('discards a stale response a newer request already superseded', async () => {
     const first = deferred<Blob>()
     const second = deferred<Blob>()
@@ -491,7 +503,7 @@ describe('display preview provider (issue #109)', () => {
       height: DEFAULT_SURFACE.height,
       rotation: 0,
     })
-    expect(context.render).toEqual({ dither: 0 })
+    expect(context.render).toEqual({ dither: 0, colorMode: 'bwr' })
 
     expect(Object.isFrozen(context.display)).toBe(true)
     expect(Object.isFrozen(context.render)).toBe(true)

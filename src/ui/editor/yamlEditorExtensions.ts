@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom'
 import { acceptCompletion, closeBracketsKeymap, completionKeymap, completionStatus } from '@codemirror/autocomplete'
 import { defaultKeymap, historyKeymap, indentLess, indentMore } from '@codemirror/commands'
 import { foldKeymap, indentUnit } from '@codemirror/language'
@@ -156,7 +157,12 @@ export function createYamlEditorState(
         },
         blur: () => {
           pointerActiveRef.current = false
-          onEditorBlurRef?.current?.()
+          // Rendered now, as React renders a discrete event's update: inside a
+          // shadow root `window.event` is unset, so React would otherwise give
+          // the flushed parse default priority and render it in a later task —
+          // after the queued click that caused this blur, which may unmount
+          // the designer (a host navigating away) and drop it unrendered.
+          flushSync(() => onEditorBlurRef?.current?.())
         },
       }),
       highlightActiveLineWhenCollapsed(),

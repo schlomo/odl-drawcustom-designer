@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { DitherMode } from '../../core'
-import type { HostDisplayGeometry, HostPreviewRenderer, HostVariableValue } from '../../embed/types'
+import type { HostColorMode, HostDisplayGeometry, HostPreviewRenderer, HostVariableValue } from '../../embed/types'
 
 /**
  * A burst of changes collapses into one host render request (issue #109): a
@@ -73,6 +73,8 @@ interface DisplayPreviewOptions {
   readPayload: () => string
   /** The dither control's current value — a change re-requests the render. */
   ditherMode: DitherMode
+  /** The display config's colour mode — a change re-requests the render. */
+  colorMode: HostColorMode
   /**
    * The logical surface the payload is authored against — a change to it (a
    * resolution pick, a re-orientation) re-requests the render, because a host
@@ -129,6 +131,7 @@ export function useDisplayPreview({
   renderPreview,
   readPayload,
   ditherMode,
+  colorMode,
   display,
   targetId,
   variables,
@@ -251,7 +254,7 @@ export function useDisplayPreview({
             // read-only rather than merely typed that way — a host that
             // mutates it gets a `TypeError`, not a silent no-op on a value
             // the designer would ignore anyway.
-            render: Object.freeze({ dither: ditherMode }),
+            render: Object.freeze({ dither: ditherMode, colorMode }),
             // Already frozen by `reportVariables`; same map `onAction` reports.
             variables,
           }),
@@ -310,6 +313,7 @@ export function useDisplayPreview({
     clearImage,
     display,
     ditherMode,
+    colorMode,
     payloadRevision,
     releaseOwnedUrl,
     renderPreview,

@@ -199,6 +199,18 @@ describe('standalone host adapter', () => {
     expect(session!.elements.length).toBeGreaterThan(0)
   })
 
+  it('reports persisted only once the latest change is committed to IndexedDB', async () => {
+    const handle = mountStandalone()
+    await waitFor(() => {
+      expect(designer().getAllByTestId('element-list-row').length).toBeGreaterThan(0)
+    })
+    await waitFor(() => expect(handle.getStatus().persisted).toBe(true), { timeout: 15000 })
+    act(() => handle.setPayload('- type: text\n  value: Changed\n  x: 1\n  y: 1\n'))
+    expect(handle.getStatus().persisted).toBe(false)
+    await waitFor(() => expect(handle.getStatus().persisted).toBe(true), { timeout: 15000 })
+    expect(JSON.stringify((await readSessionFromDb())?.elements)).toContain('Changed')
+  })
+
   it('bootstraps from a #d= share hash and clears it from the URL', async () => {
     window.history.replaceState(null, '', `/${shareHash('SharedOnLoad')}`)
 

@@ -35,6 +35,7 @@ Full set lives in [`docs/adr/`](docs/adr/). Read the rows that match your task b
 | [016](docs/adr/ADR-016-toolbar-chrome-layout.md) | Toolbar chrome | Responsive toolbar rows, label collapse |
 | [017](docs/adr/ADR-017-host-adapter-seam.md) | Host-adapter seam | `src/embed/` mount lifecycle, host policy (theme/persistence/chrome), new host runtimes |
 | [018](docs/adr/ADR-018-host-ui-seam.md) | Host UI seam | Targets/display picker, state catalog, host actions, preview provider — anything in `src/embed/` carrying host-driven UI |
+| [019](docs/adr/ADR-019-ha-companion-integration.md) | HA companion integration | `custom_components/odl_designer/`, `src/ha-panel/`, `ha/`, `tools/assembleHaIntegration.ts`, `tools/haStock.ts`, HACS packaging ([`docs/marketplace.md`](docs/marketplace.md)) |
 
 ## Architecture
 
@@ -43,6 +44,9 @@ Full set lives in [`docs/adr/`](docs/adr/). Read the rows that match your task b
 - **`src/storage/`** — IndexedDB adapters (assets, mocks, variables, session).
 - **`src/embed/`** — the **one** designer mount lifecycle plus its host adapters (issue #72, ADR-017): `mountDesigner()` in `mount.tsx` (DOM/render target, React root, bootstrap, push queue), `host.ts` (`DesignerHost` policy interface — internal, not published), `standaloneHost.ts` (GitHub Pages SPA), `embeddedHost.ts` (what the public `mount()` builds), `types.ts` (host data contract, ADR-010). Library build via `npm run build:lib`, docs in [`docs/embedding.md`](docs/embedding.md).
 - **`src/assets/showcase/`** — built-in **Load Demo** bundle: `showcase.yml` (payload), `showcase.json` (canvas + simulator seed), `showcase.png` (the dlimg image, embedded in the YAML as a `data:` URI by `tools/showcaseImage.ts`). Loaded by `src/ui/data/showcase.ts` (ADR-015).
+- **`custom_components/odl_designer/`** — the **ODL Designer** Home Assistant companion integration (Python, ADR-019): panel, render/asset views, `odl_designer/subscribe_displays` WebSocket subscription. Installs beside the unmodified stock `opendisplay` custom integration; user docs [`docs/ha-companion.md`](docs/ha-companion.md).
+- **`src/ha-panel/`** — the HA panel custom element (TypeScript). The **only** place in `src/` allowed to speak Home Assistant vocabulary (`hass`, entity, service); it consumes the public `mount()` from `src/embed/index.ts`, which `vite.ha.config.ts` keeps **external**.
+- **`ha/`** — the Python test project for the companion (`pyproject.toml`, `uv.lock`, `tests/`); nothing in it ships.
 - **`src/ui/lib/clear-demo-data.ts`** — **Clear all** strips only unmodified showcase simulator entries; user mocks survive.
 
 ### Key paths (orientation)
@@ -55,6 +59,10 @@ Full set lives in [`docs/adr/`](docs/adr/). Read the rows that match your task b
 | State Simulator UI | `src/ui/components/StateSimulator.tsx`, `useProjectState.ts` |
 | Element / YAML schema | `src/core/schema/`, `docs/spec/supported_types.md` |
 | Renderer / export | `src/core/renderer/`, ADR-007 |
+| HA companion: stock coupling | `custom_components/odl_designer/stock.py`, ADR-019 |
+| HA companion: preview render | `custom_components/odl_designer/render.py`, `ha/tests/test_rotation_parity.py` |
+| HA panel / send call | `src/ha-panel/panel.ts`, `src/ha-panel/drawcustomRequest.ts` |
+| HA assembly / pinned stock | `tools/assembleHaIntegration.ts`, `tools/haStock.ts` |
 
 ESLint enforces the core boundary.
 
@@ -66,6 +74,7 @@ Full contract: [ADR-009](docs/adr/ADR-009-yaml-jinja-editor.md).
 - External programmatic syncs (elements → editor text) must stay **unannotated** — annotating them makes the sync loop mistake its own echo for a user edit.
 - **Echo contract:** an external sync must never rewrite newer editor text; blocked/pending state is read via **refs**, never effect dependencies (a state flip must not re-trigger the sync effect). Violations of either rule shipped real bugs (canvas lockup after autocomplete; typed text corrupted).
 - **Drag suspension (issue #124):** a canvas drag suspends the elements → editor sync for the whole gesture and syncs once at pointerup, through that same effect — no new sync entry point, no new bypass of the echo contract. Serialization lives **inside** the effect, so a suspended run serializes nothing; the suspension **consumes** `skipExternalSyncRef` (a canvas pointerdown blurs the editor, so a draft's flush arms that flag in the very batch the drag starts, and it would otherwise swallow the drag-end sync).
+- **Blur flush renders synchronously** (`flushSync` in the CodeMirror `blur` handler): inside a shadow root `window.event` is unset, so React gives a native-listener update default priority and renders it in a later task — after a queued click that may unmount the designer (a host navigating away), dropping the parse unrendered. Guarded by `tests/e2e/embed-persistence-destroy.spec.ts`; jsdom cannot show it.
 - **Scroll containment:** all editor scroll-into-view goes through the `EditorView.scrollHandler` facet in [`src/ui/editor/yamlScrollContainment.ts`](src/ui/editor/yamlScrollContainment.ts), which contains scrolling to the editor's own scroller — it must never reach `window`/the embedding host page (guarded by `tests/e2e/embed-host-scroll.spec.ts` and `standalone-drag-scroll.spec.ts`). Never add scroll calls that bypass it; CM silently swallows scroll-handler exceptions, so geometry work must stay inside its keyed `requestMeasure` pass.
 - **New controls: classify edit vs. replace before gating on document validity** (ADR-009, revised 2026-09-01) — blocking must cover controls that EDIT the design, never ones that REPLACE it (Clear all, Load Demo, Undo-to-last-valid, a host push). Gating everything on "YAML valid" trapped the user with the only way out disabled.
 
@@ -74,7 +83,7 @@ Full contract: [ADR-009](docs/adr/ADR-009-yaml-jinja-editor.md).
 Full contract: [`docs/embedding.md`](docs/embedding.md) (ADR-010, ADR-017, ADR-018).
 
 - **One channel per concern** (2.0, issue #121 — do not reintroduce a second one):
-  - **Displays: `targets` only.** A one-element push is adopted and locked without a pick; a longer list is a choice and moves nothing by itself. There is no `capabilities`/`lock` mount option, no `setCapabilities()`, no anonymous "Host display" picker entry, and no last-write-wins precedence between channels. Auto-adoption stops for good once the user picks a display, picks Virtual, or works the lock.
+  - **Displays: `targets` only.** A one-element push is adopted and locked without a pick; a longer list is a choice and moves nothing by itself. There is no `capabilities`/`lock` mount option, no `setCapabilities()`, no anonymous "Host display" picker entry, and no last-write-wins precedence between channels. Auto-adoption stops for good once the user picks a display, picks Virtual, or works the lock. With `persistence`, that choice is kept and restored **as the user's choice** only by the first targets the mount sees (the mount option if non-empty, else the first non-empty push); if they lack it, the mount proceeds as if nothing were kept and no later push applies it. A restored target resolves from its current declaration, turned only by a rotation the user recorded for it (ADR-018 amendment 2026-12-06) — no host option or handle method carries a selection.
   - **Save/send: host `actions` only.** No `onSaveRequest`, no `DesignerHost.onSaveRequest`, no built-in Save button — a host that wants one registers `{ id: 'save', label: 'Save' }`. Keep `HostActionButtons` free of action-specific behavior.
   - **One display mapping:** `displaySpecToCanvas` resolves from the designer's canonical defaults (only `previewDitherMode` carries over from the current canvas). Never re-add a merge-onto-current base — it leaks one panel's rotation or measured palette onto another (ADR-007 parity).
 - **Published embed declarations stay domain-neutral** (ADR-018): "state", "display", "target", "action" — never "entity", "hass" or "service" in `src/embed/` public types, options, handle methods or their docs. State *keys* stay opaque host ids.
@@ -82,7 +91,7 @@ Full contract: [`docs/embedding.md`](docs/embedding.md) (ADR-010, ADR-017, ADR-0
 - **No runtime mode in the React shell** (ADR-017): `App`/`useProjectState` read `DesignerHost` policy (theme owner, `fill`, `shareLink`, `persistence`, `actions`/`onAction`, `targets`/`onTargetSelected`) and take a **required** host. Do not reintroduce an `embedded` flag or an optional host defaulting to standalone — an implicit default is how an embedded mount would end up theming the host document.
 - Standalone output must stay byte-identical when no host data is pushed — palette/renderer helpers return canonical constants absent overrides (PR #75). Same rule for the **host asset resolver** (issue #138): with none installed, the asset loaders take exactly their pre-tier code path (`hasHostAssetResolver()` is checked before anything is awaited).
 - **Host assets are the LAST resolution tier** (issue #138, ADR-002): local content map → bundled → `resolveAsset`, keyed by `(kind, name)` end to end — a font answer must never vouch for an image of the same name. Never let the host tier pre-empt an uploaded or bundled asset, never teach the designer a search path (the host owns those), and never let an unsupplied asset degrade into a substituted font or a silent gap — it must reach the existing explicit render-error state naming the asset (issue #10). A resolver that never settles is that same failure (`HOST_ASSET_TIMEOUT_MS`, no `AbortSignal` in layer 1); a decline is retried only on the next asset-affecting load pass after `HOST_ASSET_RETRY_DELAY_MS`, never by a timer — say so in docs rather than implying a TTL that heals itself.
-- **Whatever a mount installs, a failed mount uninstalls** (issue #116, extended by #138): `mountDesigner` builds one `teardown` list, unwound by both `destroy()` and any synchronous failure before the first committed frame (`duringMount`). Register new mount-time ownership there — a second cleanup sequence is how the next addition escapes the container's pristine guarantee. Module caches populated **from a host** (parsed opentype fonts, the core font registry, `document.fonts` faces) are evicted via `registerHostAssetEvictor` when that mount goes away; leaving them is a cross-host render window.
+- **Whatever a mount installs, a failed mount uninstalls** (issue #116, extended by #138): `mountDesigner` builds one `teardown` list, unwound by both `destroy()` and any synchronous failure before the first committed frame (`duringMount`). A focused draft field (property panel, variable rename — `DRAFT_FIELDS_ATTRIBUTE`) is committed (`commitFocusedField`) and the YAML editor's pending parse flushed through the `getPayload()` path before the React root unmounts, so text still being typed is kept; nothing else is blurred (never the YAML editor), and nothing is committed or blurred on `visibilitychange` — a draft there just counts as unsaved. Register new mount-time ownership there — a second cleanup sequence is how the next addition escapes the container's pristine guarantee. Module caches populated **from a host** (parsed opentype fonts, the core font registry, `document.fonts` faces) are evicted via `registerHostAssetEvictor` when that mount goes away; leaving them is a cross-host render window.
 - **Host pushes must land in the first observable frame** (issue #115, ADR-017): `useProjectState` registers its push target with `useLayoutEffect` — it is the shell's imperative handle to the host, and passive registration left a macrotask-wide window where an already-made push was neither applied nor visible. Never demote it to `useEffect`; and never "fix" a push assertion by wrapping it in `waitFor` — poll-instead-of-assert is what hid this bug across two PRs.
 - Library build = single self-contained ESM, React bundled, no code splitting (deliberate — composition, wire sizes, and rejected alternatives documented in [`docs/bundle-audit.md`](docs/bundle-audit.md), issue #22); `dist-lib` must work from any dumb static file server.
 - Clipboard/capability features must capability-detect (`window.isSecureContext`, presence checks) and surface visible explanations — insecure-LAN Home Assistant boxes are the PRIMARY deployment, not an edge case (PRs #77/#81).
@@ -90,6 +99,23 @@ Full contract: [`docs/embedding.md`](docs/embedding.md) (ADR-010, ADR-017, ADR-0
 - **Every toolbar row is measured, including the page header** (ADR-016): a `shrink-0` row that never collapses sets the document's horizontal floor and, in an embedded mount, scrolls the HOST page. Inside the header, priority is fixed: the action buttons drop their **labels** first, and only then does the meta row drop **whole segments** (privacy → GitHub → branch → SHA → build identity). Metadata that no longer fits is removed, never ellipsed into a stub, and the build identity (`v{version}` / `PR #n`) is the last thing standing. Guarded by `tests/e2e/header-horizontal-overflow.spec.ts` — jsdom does no layout, so a pure-Vitest assertion cannot see this bug class. When verifying a reported layout/overflow bug via browser automation, check `document.visibilityState` first — a backgrounded tab throttles `requestAnimationFrame`/`ResizeObserver` and can report a collapse that does not exist in a visible tab at the same width.
 - **A write affordance must land somewhere the eventual consumer can read.** Content Manager uploads went into browser IndexedDB and rendered fine on canvas (read back from that same store), then failed the moment a host resolved assets itself — found on a maintainer's live Home Assistant panel, not hypothesized. `hostOwnsAssets` (ADR-002) turns that path read-only when a host declares it; apply the same read/write-store split to any future host-visible content type.
 - Floating UI (tooltips, dropdowns, popovers) must render within the mount boundary — never assume space exists outside the frame, since an embedded host (HA panel iframe/shadow container) may give the mount zero space on any side. Top-row chrome (`ToolbarTooltip`/`IconButton`'s `placement`/`tooltipPlacement="below"`) must always open downward; controls deeper in the layout may keep an upward placement only where their own container has visible headroom (maintainer ruling 2026-08-16, screenshot evidence: a disabled host-action tooltip opening above the top toolbar row, `HostActionButtons.tsx`).
+
+## HA companion invariants
+
+Full contract: [ADR-019](docs/adr/ADR-019-ha-companion-integration.md).
+
+- **Stock coupling lives in `stock.py` only.** Every read of the stock `opendisplay` integration's private state (`entry.data["cached_state"]["config"]`, the device ↔ entry mapping, the version floor) goes through `custom_components/odl_designer/stock.py`, and a surprise raises `StockLayoutError` naming the entry — never a guessed display. Bumping `STOCK_RELEASE` in `tools/haStock.ts` is the upgrade procedure; it reruns every coupling and parity test against the new release.
+- **Home Assistant core has its own `opendisplay`.** It has no `drawcustom`. Stock detection must reject `integration.is_built_in` (and the designer fork, by manifest name or its `designer/` dir). `opendisplay` is in neither `dependencies` nor `after_dependencies`: Home Assistant installs the requirements of **both** lists, so either would pull the built-in's pinned `py-opendisplay` over stock's. No `requirements` in the manifest — stock's own requirements provide `opendisplay`/`odl_renderer`.
+- **The stock check runs before any stock library is imported.** The package `__init__`, `config_flow` and `stock.py` stay importable without `opendisplay`/`odl_renderer`; the views and WebSocket command live in `endpoints.py`, imported (in the import executor) only after `async_stock_problem` passed. An eager import makes the translated "stock missing" abort unreachable.
+- **Preview never touches stock.** The render view runs `odl_renderer` + `prepare_image` itself, in the executor, with the send defaults pinned in `const.py` (`test_send_parity.py`). Never call stock's `dry-run` (it overwrites the entity picture) or dispatch to stock entities. Parity with what stock sends is a pixel test (`test_rotation_parity.py`), not a claim.
+- **Sending goes only through `opendisplay.drawcustom`**, names-only `dither`, `/local/` expanded to `<config>/www/…` (the send path reads files). Python `local_paths.py` and TS `src/ha-panel/localPaths.ts` are twins sharing `tests/fixtures/ha/local-references.json` — change both or neither.
+- **Allowlists on every read, then the user's share of them** (`access.py`): files via `hass.config.is_allowed_path` on the **symlink-resolved** path, URLs via `allowlist_external_urls`, including inside the renderer (`allow_source`). Non-admins get only `<config>/www`, the media dirs and the font dirs, and no URL fetch — render and asset view alike. **Fonts are stock parity:** a font whose resolved path lies in a resolved stock font dir is readable by every user (`may_read_font`, symlinked dirs included); that exemption never covers images. odl-renderer loads fonts found by name **without** `allow_source`, so the renderer gets no `font_dirs`: the companion resolves names itself (`vet_fonts`) and hands over vetted paths. Every stricter-than-stock rule is a documented divergence (docs/ha-companion.md Limits). Plot history is checked against the user's `POLICY_READ` per entity, like HA's history API.
+- **The render answers the embed preview contract:** a real display's PNG is the logical drawing surface (`preview_image` of the uploaded frame), never the device-facing frame. `test_rotation_parity.py` turns it back and compares with stock's frame — keep both assertions.
+- **No built artifact in git.** The panel frontend exists only in `dist-ha/` from `npm run build:ha`; the library file there is `dist-lib` byte-identical. pytest runs against the **assembled** directory and refuses a stale assembly — never point it at the source tree.
+- **Panel host CSS:** `display:block; position:relative; height:100dvh`. `ha-panel-custom` is unpositioned; `position:absolute; inset:0` covers HA's sidebar (found live, not testable in jsdom). The fork avoided it by patching its **parent** to `position:relative` — the companion never touches elements it does not own. When HA hides its sidebar (`narrow` or `dockedSidebar === "always_hidden"`, HA's own `ha-menu-button` rule) the panel shows a menu button that fires `hass-toggle-menu`.
+- **Displays are a subscription, not a read** (`odl_designer/subscribe_displays`): initial list, then a coalesced rebuild per stock config-entry change or change to a stock entry's device (other devices ignored). One broken display never empties the list — it is named in the event's `error` — and no build failure may kill the subscription. The panel mounts on the first of event / confirmed subscription / refusal (never blank), applies each event with `setTargets`, and ignores everything from a previous connection (session counter) — a stale one-shot read once mounted the panel with empty targets for good.
+- **The keyed mount store never writes after a failed read and never wipes** (`src/embed/mountStore.ts`): failures are visible notices, and its DB close is registered in the mount's one `teardown` list. `DesignerStatus.persisted` means "every edit committed" (no debounced or in-flight write) — the panel's unload guard depends on that, so never report it from store state alone.
+- **Brand images are derived:** `custom_components/odl_designer/brand/*.png` come from `src/assets/logo.webp` via `npm run brand:ha`; `ha/tests/test_brand_images.py` fails on a stale or hand-edited file.
 
 ## Build-time defines
 
@@ -107,6 +133,8 @@ Follow **Red → Green → Refactor** (ADR-008).
 | UI | `tests/ui/` | `npm test` |
 | Storage | `tests/storage/` | `npm test` |
 | E2E (real browser wiring) | `tests/e2e/` | `npm run test:e2e` |
+| HA panel + HA tools | `tests/ha-panel/`, `tests/tools/` | `npm test` |
+| HA companion (Python, HA dev + floor) | `ha/tests/` | `npm run build:ha && npm run test:ha && npm run test:ha:min` |
 
 **Do not merge or commit** core/renderer changes without tests that fail before the fix and pass after.
 
@@ -146,7 +174,13 @@ Prefer fixes that move tag paint toward a **single raster compositor** when pari
 
 ```bash
 npm test && npm run lint && npm run build && npm run build:lib
+npm run build:ha && npm run lint:ha && npm run test:ha && npm run test:ha:min
 ```
+
+The second line is the HA companion gate (ADR-019; needs `uv` and `unzip` on
+`PATH`). Run it whenever `custom_components/`, `ha/`, `src/ha-panel/`,
+`src/embed/` or the HA tools change — CI's `ha-companion` job runs it on
+every PR.
 
 Use `npm ci` in CI. Deploy is blocked on failure (ADR-008).
 
@@ -163,6 +197,7 @@ would otherwise surface only in CI or at release time — see
 `.github/workflows/pages.yml` — **pull requests only**:
 
 - The **`checks`** job is the merge gate: lint, `test:ci` (vitest), build, Playwright, JUnit check-run publishing.
+- **`ha-companion`** (build:ha, lint:ha, both pytest legs) and **`ha-validate`** (hassfest, HACS action with `ignore: hacsjson` until PR 2 — [`docs/marketplace.md`](docs/marketplace.md)) gate the companion integration (ADR-019). Whether they are *required* checks is branch-protection config, a maintainer setting.
 - The **`preview`** job is deliberately build+deploy only — do **not** re-add lint/test there (a red-tests PR still gets a preview; `checks` is what blocks merge).
 - Fork PRs run with a read-only token: check-run publishing (`dorny/test-reporter`) is skipped there; inline annotations and artifacts still work.
 

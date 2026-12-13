@@ -1,0 +1,18 @@
+{
+  "_comment": "Shared by ha/tests/test_local_paths.py and tests/ha-panel/localPaths.test.ts: the Python and TypeScript /local/ expansions must agree.",
+  "www_dir": "/config/www",
+  "cases": [
+    { "reference": "/local/pic.png", "expected": "/config/www/pic.png" },
+    { "reference": "/local/sub/dir/pic.png", "expected": "/config/www/sub/dir/pic.png" },
+    { "reference": "/local/pic.png?v=3", "expected": "/config/www/pic.png" },
+    { "reference": "/local/pic.png#frag", "expected": "/config/www/pic.png" },
+    { "reference": "/local/kitchen%20photo.png", "expected": "/config/www/kitchen photo.png" },
+    { "reference": "/local/../secrets.yaml", "expected": "/local/../secrets.yaml" },
+    { "reference": "/local/a/%2E%2E/%2E%2E/secrets.yaml", "expected": "/local/a/%2E%2E/%2E%2E/secrets.yaml" },
+    { "reference": "/local/", "expected": "/local/" },
+    { "reference": "/media/pic.png", "expected": "/media/pic.png" },
+    { "reference": "https://example.com/local/pic.png", "expected": "https://example.com/local/pic.png" },
+    { "reference": "data:image/png;base64,AAAA", "expected": "data:image/png;base64,AAAA" },
+    { "reference": "local/pic.png", "expected": "local/pic.png" }
+  ]
+}

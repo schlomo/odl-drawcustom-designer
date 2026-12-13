@@ -34,7 +34,10 @@ export function DisplayPreviewStatus({ loading, error }: DisplayPreviewStatusPro
         className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center p-4 text-center"
       >
         <p
-          className={`max-w-sm rounded-md border ${shell.panelBorder} ${shell.panel} px-3 py-1.5 text-sm text-[var(--shell-danger)]`}
+          // min-w-0 + overflow-wrap:anywhere: a host message may carry a long
+          // unbreakable URL or path, which must wrap inside the canvas area
+          // instead of widening the centered box past both of its edges.
+          className={`max-w-sm min-w-0 rounded-md border [overflow-wrap:anywhere] ${shell.panelBorder} ${shell.panel} px-3 py-1.5 text-sm text-[var(--shell-danger)]`}
         >
           Display preview failed — {error}
         </p>

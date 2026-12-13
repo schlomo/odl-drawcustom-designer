@@ -1,4 +1,4 @@
-import { db, ensureDbReady } from './db'
+import { db, ensureDbReady, type DesignerDatabase } from './db'
 import type { StoredVariable } from './types'
 
 /** User-defined template variables: name → string value (may be a template). */
@@ -7,9 +7,9 @@ export type StoredVariables = Record<string, string>
 /** Serializes variable writes — overlapping clear+bulkPut races otherwise. */
 let variableWriteChain: Promise<void> = Promise.resolve()
 
-export async function readVariablesFromDb(): Promise<StoredVariables | null> {
-  await ensureDbReady()
-  const rows = await db.variables.toArray()
+export async function readVariablesFromDb(database: DesignerDatabase = db): Promise<StoredVariables | null> {
+  await ensureDbReady(database)
+  const rows = await database.variables.toArray()
   if (rows.length === 0) {
     return null
   }
@@ -23,22 +23,26 @@ export async function readVariablesFromDb(): Promise<StoredVariables | null> {
   return variables
 }
 
-export async function writeVariablesToDb(variables: StoredVariables): Promise<void> {
-  await ensureDbReady()
+export async function writeVariablesToDb(
+  variables: StoredVariables,
+  database: DesignerDatabase = db,
+): Promise<void> {
+  await ensureDbReady(database)
   const rows: StoredVariable[] = Object.entries(variables)
     .filter((entry): entry is [string, string] => typeof entry[1] === 'string')
     .map(([name, value]) => ({ name, value }))
 
-  variableWriteChain = variableWriteChain.then(() =>
-    db.transaction('rw', db.variables, async () => {
-      await db.variables.clear()
+  const written = variableWriteChain.then(() =>
+    database.transaction('rw', database.variables, async () => {
+      await database.variables.clear()
       if (rows.length > 0) {
-        await db.variables.bulkPut(rows)
+        await database.variables.bulkPut(rows)
       }
     }),
   )
-
-  return variableWriteChain
+  // The failure is this caller's; the next write must still run.
+  variableWriteChain = written.catch(() => {})
+  return written
 }
 
 /** Test helper — wait until queued variable writes finish. */

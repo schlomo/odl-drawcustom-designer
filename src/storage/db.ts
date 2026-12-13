@@ -16,8 +16,17 @@ export class DesignerDatabase extends Dexie {
   variables!: Table<StoredVariable, string>
   session!: Table<SessionSnapshot, string>
 
-  constructor(name = INDEXEDDB_NAME) {
+  /**
+   * Whether an unrecoverable open error may wipe and reopen this database
+   * (ADR-003 no-migration policy). `false` for a host's keyed mount store
+   * (`MountOptions.persistence`): it may hold work a newer designer wrote,
+   * and an older bundle must surface the failure, never delete that work.
+   */
+  readonly wipeOnOpenFailure: boolean
+
+  constructor(name: string = INDEXEDDB_NAME, { wipeOnOpenFailure = true }: { wipeOnOpenFailure?: boolean } = {}) {
     super(name)
+    this.wipeOnOpenFailure = wipeOnOpenFailure
     this.version(1).stores({
       assets: 'key',
       mocks: '[projectId+entityId], projectId',
@@ -91,7 +100,7 @@ async function openWithRecovery(database: DesignerDatabase): Promise<void> {
   try {
     await database.open()
   } catch (error) {
-    if (!isRecoverableOpenError(error)) {
+    if (!isRecoverableOpenError(error) || !database.wipeOnOpenFailure) {
       throw error
     }
     readyByName.delete(database.name)

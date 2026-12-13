@@ -23,9 +23,9 @@ export function createStandaloneHost(): DesignerHost {
     // host to own it instead. Local uploads always work here.
     assetUploadsEnabled: true,
     persistence: {
-      writeSession: (payload) => void writeSessionToDb(payload),
-      writeMocks: (mock) => void writeMockStates(mock),
-      writeVariables: (variables) => void writeVariables(variables),
+      writeSession: (payload) => writeSessionToDb(payload),
+      writeMocks: (mock) => writeMockStates(mock),
+      writeVariables: (variables) => writeVariables(variables),
     },
     async loadBootstrap() {
       try {
