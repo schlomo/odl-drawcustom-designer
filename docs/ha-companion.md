@@ -1,7 +1,7 @@
-# ODL Designer for Home Assistant (companion integration)
+# Visual Designer for OpenDisplay (Home Assistant companion integration)
 
 `odl_designer` is a small Home Assistant custom integration that adds this
-designer as a sidebar panel ("ODL Designer") and sends what you draw to your
+designer as a sidebar panel ("Visual Designer") and sends what you draw to your
 OpenDisplay displays. It is a **companion** to the OpenDisplay custom
 integration ([OpenDisplay/Home_Assistant_Integration](https://github.com/OpenDisplay/Home_Assistant_Integration),
 called "stock" below): it installs **beside** stock, does not modify it, and
@@ -36,11 +36,11 @@ steps for its case (also as a repair issue after a restart).
 2. The Marketplace asks you to confirm that it **replaces the built-in
    OpenDisplay integration**. Confirm: that is the point. After the restart,
    Home Assistant loads the custom one for everything you set up.
-3. **Restart Home Assistant**, then add ODL Designer again.
+3. **Restart Home Assistant**, then add Visual Designer for OpenDisplay again.
 
 Your existing OpenDisplay displays are kept: both integrations store their
 entries as config entry version 1 with no migration step, and the built-in
-one never rewrites entry data. A display only appears in ODL Designer once
+one never rewrites entry data. A display only appears in Visual Designer for OpenDisplay once
 the custom integration has cached its device config, which it does when it
 connects to the device after the restart.
 
@@ -48,7 +48,7 @@ connects to the device after the restart.
 
 ### From the Marketplace (Home Assistant 2026.11+)
 
-ODL Designer is not in the Marketplace catalog yet; add this repository as
+Visual Designer for OpenDisplay is not in the Marketplace catalog yet; add this repository as
 a **custom repository**. Every GitHub release carries the installable
 integration as `odl_designer.zip`, and the Marketplace installs that file.
 
@@ -60,11 +60,11 @@ integration as `odl_designer.zip`, and the Marketplace installs that file.
    **Integration**. Or follow
    [this My Home Assistant link](https://my.home-assistant.io/redirect/hacs_repository/?owner=schlomo&repository=odl-drawcustom-designer&category=integration),
    which offers to add it.
-3. Open **ODL Designer** in the Marketplace and **Install** (the latest
+3. Open **Visual Designer for OpenDisplay** in the Marketplace and **Install** (the latest
    version is preselected). Confirm the "install at your own risk" warning.
 4. Restart Home Assistant when the Marketplace asks for it.
-5. **Settings → Devices & services → Add integration → ODL Designer**.
-   There is nothing to configure. The "ODL Designer" panel appears in the
+5. **Settings → Devices & services → Add integration → Visual Designer for OpenDisplay**.
+   There is nothing to configure. The "Visual Designer" panel appears in the
    sidebar for every logged-in user.
 
 Older Home Assistant releases are not supported (`hacs.json` declares
@@ -82,7 +82,7 @@ as an update** under **Settings → Updates** — including releases that only
 changed documentation or the build. The release notes say what changed;
 skip a version on its update entity if it does not concern you. After
 updating, restart when asked and reload the panel page. To go back, use
-**⋮ → Install another version** on ODL Designer in the Marketplace (the last
+**⋮ → Install another version** on Visual Designer for OpenDisplay in the Marketplace (the last
 30 releases are listed); restoring a backup is the safer way.
 
 Not every listed version is installable: this repository released the
@@ -94,9 +94,9 @@ for installation".
 
 ### Uninstall
 
-1. **Settings → Devices & services → ODL Designer → ⋮ → Delete** (removes
+1. **Settings → Devices & services → Visual Designer for OpenDisplay → ⋮ → Delete** (removes
    the entry and the panel).
-2. In the Marketplace, open ODL Designer → **⋮ → Uninstall**, then restart.
+2. In the Marketplace, open Visual Designer for OpenDisplay → **⋮ → Uninstall**, then restart.
    Optionally remove the custom repository (**⋮ → Custom repositories**).
 
 Stock OpenDisplay, its devices and entities are not affected. Designs kept
@@ -234,7 +234,7 @@ that is what the Marketplace installs. Currently **4.3.0**.
 | 4.3.0 | Tested on every pull request (both Home Assistant legs). |
 | 4.0.0, 4.0.1, 4.1.0, 4.1.1, 4.2.0 | Supported. The whole test suite passed against each of them once (2026-12-13), with the libraries a new install gets (py-opendisplay 8.16.0) and, for 4.0.0, also with the ones it first shipped with (8.9.1). Not re-run automatically. |
 | Newer than the pin | Not tested yet. Nothing stops you; the two things that can break are listed below. |
-| Older than 4.0.0 | Refused when you add ODL Designer. |
+| Older than 4.0.0 | Refused when you add Visual Designer for OpenDisplay. |
 
 What a stock release can change under the companion, and what you would see:
 
@@ -327,12 +327,12 @@ would have to set every display up again.
    replaces the built-in integration.
 7. **Restart Home Assistant.**
 8. **Install the companion** ([Install](#install)), restart if asked, add
-   **ODL Designer**.
+   **Visual Designer for OpenDisplay**.
 
 The fork's own designer panel disappears with step 3; the companion's
-"ODL Designer" panel replaces it.
+"Visual Designer" panel replaces it.
 
-If the fork is still installed, adding ODL Designer stops with "The designer
+If the fork is still installed, adding Visual Designer for OpenDisplay stops with "The designer
 fork is installed under the OpenDisplay name" and lists these steps; a repair
 issue shows them too.
 
@@ -392,11 +392,11 @@ procedure end to end on a live system.
 
 | Symptom | Cause |
 |---------|-------|
-| "…only the built-in Home Assistant OpenDisplay integration is installed…" | Install OpenDisplay from the Marketplace, confirm that it replaces the built-in one, restart Home Assistant, add ODL Designer again ("Installing the custom OpenDisplay integration"). |
-| "…The OpenDisplay custom integration is not installed…" | Install OpenDisplay from the Marketplace, restart Home Assistant, add ODL Designer again. |
-| "…The installed OpenDisplay integration is too old…" | Update OpenDisplay in the Marketplace to 4.0.0 or newer, restart Home Assistant, add ODL Designer again. |
+| "…only the built-in Home Assistant OpenDisplay integration is installed…" | Install OpenDisplay from the Marketplace, confirm that it replaces the built-in one, restart Home Assistant, add Visual Designer for OpenDisplay again ("Installing the custom OpenDisplay integration"). |
+| "…The OpenDisplay custom integration is not installed…" | Install OpenDisplay from the Marketplace, restart Home Assistant, add Visual Designer for OpenDisplay again. |
+| "…The installed OpenDisplay integration is too old…" | Update OpenDisplay in the Marketplace to 4.0.0 or newer, restart Home Assistant, add Visual Designer for OpenDisplay again. |
 | "…OpenDisplay is installed, but Home Assistant cannot use it…" | Restart Home Assistant; if it comes back, reinstall OpenDisplay from the Marketplace and restart again; if it still comes back, report the problem text. |
-| "Home Assistant could not install them … Restart Home Assistant once it is online" (repair issue "ODL Designer is waiting for the OpenDisplay libraries") | Stock's libraries could not be installed, usually because Home Assistant was offline while starting. Home Assistant does not retry a failed install until it restarts: restart it once it is online. |
+| "Home Assistant could not install them … Restart Home Assistant once it is online" (repair issue "Visual Designer for OpenDisplay is waiting for the OpenDisplay libraries") | Stock's libraries could not be installed, usually because Home Assistant was offline while starting. Home Assistant does not retry a failed install until it restarts: restart it once it is online. |
 | "This browser does not keep the designer's work" / "Your saved work could not be loaded" / "Your work is not being saved in this browser" | See "Your work is kept" above. |
 | "The designer fork is installed under the OpenDisplay name…" | The fork is installed; follow "Migrating from the designer fork" in order, and never "Delete and uninstall". |
 | "… is not available to non-administrator users" | The source is outside `/local/`, media and font folders; move it there or ask an administrator. |

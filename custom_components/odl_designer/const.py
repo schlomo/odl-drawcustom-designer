@@ -1,10 +1,11 @@
-"""Constants for the ODL Designer companion integration."""
+"""Constants for the Visual Designer for OpenDisplay companion integration."""
 
 from pathlib import Path
 from typing import Final
 
 DOMAIN: Final = "odl_designer"
-TITLE: Final = "ODL Designer"
+NAME: Final = "Visual Designer for OpenDisplay"
+PANEL_TITLE: Final = "Visual Designer"
 
 PANEL_URL_PATH: Final = "odl-designer"
 PANEL_ELEMENT: Final = "odl-designer-panel"

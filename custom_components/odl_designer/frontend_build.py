@@ -32,7 +32,7 @@ def load_frontend_build() -> FrontendBuild:
     build_file = FRONTEND_DIR / FRONTEND_BUILD_FILE
     if not (FRONTEND_DIR / PANEL_MODULE).is_file() or not build_file.is_file():
         raise FrontendNotAssembled(
-            f"{FRONTEND_DIR} has no assembled panel; install ODL Designer from a "
+            f"{FRONTEND_DIR} has no assembled panel; install Visual Designer for OpenDisplay from a "
             "release, or build it with `npm run build:ha` (docs/ha-companion.md)"
         )
     record = json.loads(build_file.read_text(encoding="utf-8"))

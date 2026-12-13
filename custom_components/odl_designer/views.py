@@ -1,6 +1,6 @@
 """Authenticated HTTP endpoints behind the panel: preview render and asset resolution.
 
-Both answer 404 while no ODL Designer config entry is loaded -- Home
+Both answer 404 while no Visual Designer for OpenDisplay config entry is loaded -- Home
 Assistant cannot unregister an HTTP view, so an unloaded companion must
 switch them off itself.
 """
@@ -65,7 +65,7 @@ class RenderView(HomeAssistantView):
         """Render one preview."""
         hass = self.hass
         if not _active(hass):
-            return _message(404, "ODL Designer is not set up")
+            return _message(404, "Visual Designer for OpenDisplay is not set up")
         try:
             body: Any = await request.json()
         except ValueError:

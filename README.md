@@ -88,11 +88,11 @@ OpenDisplay uses the same payload shape with `action: opendisplay.drawcustom`.
 
 > **Note:** The built-in [OpenDisplay core integration](https://www.home-assistant.io/integrations/opendisplay/) sends pre-rendered images via `upload_image` — it does **not** use `drawcustom`. Use the **custom** OpenDisplay integration above for YAML payloads.
 
-## Designer inside Home Assistant (ODL Designer companion)
+## Designer inside Home Assistant (Visual Designer for OpenDisplay)
 
-**ODL Designer** (`custom_components/odl_designer/`) is a small Home Assistant custom integration from this repository that adds the designer as a sidebar panel. It works **beside** the unmodified [OpenDisplay](https://github.com/OpenDisplay/Home_Assistant_Integration) custom integration (4.0.0 or newer): it lists your OpenDisplay displays, previews a payload exactly as the send would dither it, and sends through `opendisplay.drawcustom`. It is not an official OpenDisplay product.
+**Visual Designer for OpenDisplay** (`custom_components/odl_designer/`) is a small Home Assistant custom integration from this repository that adds the designer as a sidebar panel. It works **beside** the unmodified [OpenDisplay](https://github.com/OpenDisplay/Home_Assistant_Integration) custom integration (4.0.0 or newer): it lists your OpenDisplay displays, previews a payload exactly as the send would dither it, and sends through `opendisplay.drawcustom`. It is not an official OpenDisplay product.
 
-**Install (Home Assistant 2026.11+):** in **Settings → Marketplace**, add this repository as a custom repository of type **Integration** ([open in your Home Assistant](https://my.home-assistant.io/redirect/hacs_repository/?owner=schlomo&repository=odl-drawcustom-designer&category=integration)), install **ODL Designer**, restart, then add the integration under **Settings → Devices & services**. Every release carries the integration as `odl_designer.zip`. Every merge here is a release, so expect frequent updates. Step-by-step install, updates, uninstall, limits, and migration from the designer fork: [`docs/ha-companion.md`](https://github.com/schlomo/odl-drawcustom-designer/blob/main/docs/ha-companion.md). Marketplace/catalog status: [`docs/marketplace.md`](https://github.com/schlomo/odl-drawcustom-designer/blob/main/docs/marketplace.md).
+**Install (Home Assistant 2026.11+):** in **Settings → Marketplace**, add this repository as a custom repository of type **Integration** ([open in your Home Assistant](https://my.home-assistant.io/redirect/hacs_repository/?owner=schlomo&repository=odl-drawcustom-designer&category=integration)), install **Visual Designer for OpenDisplay**, restart, then add the integration under **Settings → Devices & services**. Every release carries the integration as `odl_designer.zip`. Every merge here is a release, so expect frequent updates. Step-by-step install, updates, uninstall, limits, and migration from the designer fork: [`docs/ha-companion.md`](https://github.com/schlomo/odl-drawcustom-designer/blob/main/docs/ha-companion.md). Marketplace/catalog status: [`docs/marketplace.md`](https://github.com/schlomo/odl-drawcustom-designer/blob/main/docs/marketplace.md).
 
 ## Specifications & upstream projects
 
@@ -268,7 +268,7 @@ npm run build
 - `src/embed/` — embeddable `mount()` API + host data contract ([`docs/embedding.md`](https://github.com/schlomo/odl-drawcustom-designer/blob/main/docs/embedding.md))
 - `src/assets/showcase/` — **demo bundle**: `showcase.yml` (payload), `showcase.json` (canvas + simulator seed), `showcase.png` (dlimg image source, embedded in the YAML as a `data:` URI)
 - `src/ha-panel/` — the Home Assistant panel element that mounts the library build ([ADR-019](https://github.com/schlomo/odl-drawcustom-designer/blob/main/docs/adr/ADR-019-ha-companion-integration.md))
-- `custom_components/odl_designer/` — the ODL Designer companion integration (Python); `ha/` — its pytest project
+- `custom_components/odl_designer/` — the Visual Designer for OpenDisplay companion integration (Python); `ha/` — its pytest project
 - `docs/adr/` — architecture decision records
 
 Start with [ADR-001](https://github.com/schlomo/odl-drawcustom-designer/blob/main/docs/adr/ADR-001-core-ui-separation.md) (core/UI boundary), [ADR-007](https://github.com/schlomo/odl-drawcustom-designer/blob/main/docs/adr/ADR-007-hybrid-rendering.md) (HA preview parity), [ADR-015](https://github.com/schlomo/odl-drawcustom-designer/blob/main/docs/adr/ADR-015-showcase-demo-bundle.md) (file-based demo), and [ADR-006](https://github.com/schlomo/odl-drawcustom-designer/blob/main/docs/adr/ADR-006-ui-framework-react.md) (React shell).

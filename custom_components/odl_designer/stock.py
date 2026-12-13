@@ -173,7 +173,7 @@ def display_config(entry: ConfigEntry) -> GlobalConfig:
         raise StockLayoutError(
             f"OpenDisplay entry '{entry.title}' has no data['{_CACHED_STATE}']"
             f"{keys}; the installed opendisplay integration stores its "
-            "device config differently than this ODL Designer version expects"
+            "device config differently than this Visual Designer for OpenDisplay version expects"
         )
     key, parse = layout
     # Function-level: see STOCK_LIBRARIES. Imported by async_stock_problem first.

@@ -62,7 +62,7 @@ Facts that shaped the design (measured, not assumed):
 ### Placement and identity
 
 - `custom_components/odl_designer/` (domain `odl_designer`, name
-  "ODL Designer", `integration_type: service`, `single_config_entry`). Not
+  "Visual Designer for OpenDisplay" (sidebar "Visual Designer"), `integration_type: service`, `single_config_entry`). Not
   presented as an official OpenDisplay product.
 - `manifest.json` has **no `requirements`**: everything it imports
   (`opendisplay` = py-opendisplay, `odl_renderer`) is already installed by
@@ -84,7 +84,7 @@ Facts that shaped the design (measured, not assumed):
   plus a repair issue that is deleted once stock is fine and when the entry
   is removed. **Every one of these messages ends with the concrete next
   steps for its case** (Marketplace install, confirm replacing the built-in
-  integration, restart, add ODL Designer again), in all three places
+  integration, restart, add Visual Designer for OpenDisplay again), in all three places
   (`config.abort`, `exceptions`, `issues`); `ha/tests/test_setup_guidance.py`
   fails for a reason without them.
 - **Nothing stock-dependent is imported before that check.** `__init__.py`,
@@ -109,7 +109,7 @@ entries the **real pinned stock release** set up (see Testing).
 ### Panel and endpoints
 
 - Panel registered in `async_setup_entry` (`panel_custom`, `require_admin:
-  False`, sidebar "ODL Designer", `mdi:draw`), removed in `async_unload_entry`.
+  False`, sidebar "Visual Designer", `mdi:draw`), removed in `async_unload_entry`.
 - HTTP views (`/api/odl_designer/render`, `/api/odl_designer/asset`) and the
   WebSocket subscription `odl_designer/subscribe_displays` require auth. HA cannot unregister
   views, so they are registered once and answer **404** while no entry is
@@ -451,3 +451,22 @@ version would be stamped into `frontend/build.json` at assembly and compared
 at setup, as a log warning or a repair issue). The two failure modes above
 are loud (empty display list with an error) or bounded (`drive_mode:
 default`), so it was left for a maintainer decision.
+
+## Amendment 2026-12-13: display name
+
+The user-visible name was "ODL Designer", which is internal jargon. It is now
+**Visual Designer for OpenDisplay** for the integration (manifest `name`,
+config flow and config entry title, Marketplace `hacs.json`, abort and repair
+texts) and **Visual Designer** for the sidebar panel. The name states what the
+companion does and which integration it supports; a later release may add
+OpenEPaperLink to it. "Visual Designer for OpenDisplay" was chosen over
+"OpenDisplay Designer" so it does not read as an official OpenDisplay product.
+
+The domain, folder, zip name, Python identifiers, storage keys and WebSocket
+command names stay `odl_designer`: the domain names the shared YAML language
+(ODL) and is backend-neutral, and renaming it would orphan existing config
+entries. The standalone designer's product name ([ADR-014](ADR-014-product-naming.md))
+is unchanged. The full name is defined once in `const.py` (`NAME`), the
+panel title once in `const.py` (`PANEL_TITLE`) and once in
+`src/ha-panel/panel.ts`; manifest, translations and `hacs.json` repeat it
+because Home Assistant reads them as data.

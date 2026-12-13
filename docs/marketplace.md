@@ -66,7 +66,7 @@ silent, the **code** settled it: Home Assistant 2026.12's
 
 ```json
 {
-  "name": "ODL Designer",
+  "name": "Visual Designer for OpenDisplay",
   "zip_release": true,
   "filename": "odl_designer.zip",
   "homeassistant": "2026.11.0",
@@ -195,7 +195,7 @@ folder), `country` (works everywhere), `hacs` (read but not compared).
    `extractall`, then `_check_loadable_manifest`, into a throwaway config
    next to stock 4.0.0 (from the pinned `opendisplay.zip`). A real
    `hass` 2026.12.0 started on it: config flow `user` → `create_entry`,
-   entry `loaded`, panel `odl-designer` (`custom`, "ODL Designer")
+   entry `loaded`, panel `odl-designer` (`custom`, "Visual Designer")
    registered, panel module and library served (HTTP 200),
    `manifest/get` reports version `9.8.7`, no `odl_designer` or
    `opendisplay` errors in the log.
@@ -205,7 +205,7 @@ folder), `country` (works everywhere), `hacs` (read but not compared).
 Every push to `main` cuts a release ([`releasing.md`](releasing.md)), and
 every release carries `odl_designer.zip`. The Marketplace gives each
 installed repository an update entity, so **every merge — docs, CI, demo,
-designer UI — shows up under Settings → Updates** as an ODL Designer
+designer UI — shows up under Settings → Updates** as a Visual Designer for OpenDisplay
 update, with GitHub's generated notes as its release notes. Users who want
 fewer can skip a version on the update entity. "Install another version"
 lists at most the last 30 releases (both the Marketplace and HACS request

@@ -1,6 +1,6 @@
 {
   "domain": "odl_designer",
-  "name": "ODL Designer",
+  "name": "Visual Designer for OpenDisplay",
   "after_dependencies": ["recorder"],
   "categories": ["diy_makers.boards_hardware"],
   "codeowners": ["@schlomo"],

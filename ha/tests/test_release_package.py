@@ -96,3 +96,8 @@ def test_release_zip_installs_the_assembled_integration(tmp_path: Path) -> None:
     _install_like_the_marketplace(target)
     _check_loadable_manifest(target, "odl_designer")
     assert _files(target) == _files(ASSEMBLED)
+
+
+def test_marketplace_lists_the_integration_under_its_display_name() -> None:
+    """The Marketplace entry carries the same name Home Assistant shows."""
+    assert _hacs_json()["name"] == "Visual Designer for OpenDisplay"

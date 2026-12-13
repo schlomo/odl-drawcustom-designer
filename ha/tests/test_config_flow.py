@@ -15,6 +15,7 @@ import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
 DOMAIN = "odl_designer"
+NAME = "Visual Designer for OpenDisplay"
 
 
 @pytest.fixture
@@ -31,6 +32,12 @@ async def only_builtin_opendisplay(hass: HomeAssistant) -> None:
     assert integration.is_built_in
 
 
+async def test_integration_is_named_for_what_it_does(hass: HomeAssistant) -> None:
+    """Home Assistant lists the integration under the name that states its purpose."""
+    integration = await loader.async_get_integration(hass, DOMAIN)
+    assert integration.name == NAME
+
+
 async def test_user_flow_creates_the_single_entry(hass: HomeAssistant) -> None:
     """Confirming the form creates the entry; a second flow is refused."""
     result = await hass.config_entries.flow.async_init(
@@ -39,7 +46,7 @@ async def test_user_flow_creates_the_single_entry(hass: HomeAssistant) -> None:
     assert result["type"] is FlowResultType.FORM
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["title"] == "ODL Designer"
+    assert result["title"] == NAME
 
     again = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}

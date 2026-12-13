@@ -1,7 +1,7 @@
 [project]
 name = "odl-designer-homeassistant"
 version = "0.0.0"
-description = "Test and lint toolchain for the ODL Designer Home Assistant companion (custom_components/odl_designer)"
+description = "Test and lint toolchain for the Visual Designer for OpenDisplay Home Assistant companion (custom_components/odl_designer)"
 # Home Assistant's own floor.
 requires-python = ">=3.14.2"
 

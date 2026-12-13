@@ -22,7 +22,7 @@ async def test_panel_registered_for_every_user(
     """The panel loads the token-versioned module and is not admin-only."""
     panel = hass.data[DATA_PANELS]["odl-designer"]
     assert panel.require_admin is False
-    assert panel.sidebar_title == "ODL Designer"
+    assert panel.sidebar_title == "Visual Designer"
     config = panel.config["_panel_custom"]
     assert config["name"] == "odl-designer-panel"
     assert (

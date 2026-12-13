@@ -36,8 +36,8 @@ function tempDir(prefix: string): string {
 }
 
 const FILES: Record<string, string> = {
-  '__init__.py': '"""ODL Designer."""\n',
-  'manifest.json': `${JSON.stringify({ domain: 'odl_designer', name: 'ODL Designer', version: '3.4.5' }, null, 2)}\n`,
+  '__init__.py': '"""Visual Designer for OpenDisplay."""\n',
+  'manifest.json': `${JSON.stringify({ domain: 'odl_designer', name: 'Visual Designer for OpenDisplay', version: '3.4.5' }, null, 2)}\n`,
   'translations/en.json': '{}\n',
   'brand/icon.png': 'PNG-ICON',
   'frontend/build.json': `${JSON.stringify({ token: '0123456789abcdef', version: '3.4.5' }, null, 2)}\n`,
