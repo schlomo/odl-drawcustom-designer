@@ -109,8 +109,8 @@ describe('manifestVersion', () => {
   })
 
   it('names the pull request in a non-release build, and never touches a release', () => {
-    expect(manifestVersion('0.0.0-dev', 213)).toBe('0.0.0+pr.213')
-    expect(manifestVersion('3.4.5', 213)).toBe('3.4.5')
+    expect(manifestVersion('0.0.0-dev', '213')).toBe('0.0.0+pr.213')
+    expect(manifestVersion('3.4.5', '213')).toBe('3.4.5')
   })
 })
 
@@ -119,6 +119,10 @@ describe('manifestVersionFromEnv', () => {
     expect(manifestVersionFromEnv({})).toBe('0.0.0')
     expect(manifestVersionFromEnv({ GITHUB_REF_NAME: '213/merge' })).toBe('0.0.0+pr.213')
     expect(manifestVersionFromEnv({ GITHUB_REF_NAME: 'main' })).toBe('0.0.0')
+    // Stamped as written: a number past 2^53 would come back rounded or in e-notation.
+    expect(manifestVersionFromEnv({ GITHUB_REF_NAME: '123456789012345678901234567890/merge' })).toBe(
+      '0.0.0+pr.123456789012345678901234567890',
+    )
     expect(manifestVersionFromEnv({ APP_VERSION: '3.4.5', GITHUB_REF_NAME: '213/merge' })).toBe('3.4.5')
   })
 })

@@ -586,10 +586,13 @@ on placement: left of the lock, not a toolbar action).
 - **No new data for the picker.** A target's `id` already is the id of the
   stock entry's device in the device registry (the panel sends to it), so the
   panel builds `/config/devices/device/<id>` from it. Only the notes gained a
-  field, `device_id`, `None` when Home Assistant has no device for the entry;
-  a not-offered display is now named from that same device (the one with the
-  entry's Bluetooth address) rather than from the first named device of the
-  entry.
+  field, `device_id`. An offered display's note carries its target id. A
+  not-offered display is named as before (the first name any of its entry's
+  devices has, else the entry title) and gets a `device_id` only when the
+  entry has **exactly one** device, with or without the Bluetooth connection
+  stock gives it: such an entry may be one stock never finished setting up,
+  so its note does not depend on stock's device layout, and with several
+  devices or none it names no device rather than guess.
 - **Embed side:** `HostTarget.details` + `onTargetDetails` (ADR-018,
   amendment 2026-12-13). The label "Open device" is the panel's; the designer
   has no such word.

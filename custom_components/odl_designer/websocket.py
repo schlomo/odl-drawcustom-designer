@@ -15,7 +15,8 @@ is offered while stock has a repair open for it.
 
 A display's `id` is the id of its device in Home Assistant's device registry:
 the panel sends to it and opens its device page with it. A note carries the
-same id as `device_id`, or `None` when Home Assistant has no device for it.
+same id as `device_id`; for a display that is not offered, only when its entry
+has exactly one device, else `None`.
 """
 
 from __future__ import annotations
@@ -54,16 +55,19 @@ def _by_label(item: dict[str, Any]) -> str:
 def _not_offered_note(
     hass: HomeAssistant, entry: ConfigEntry, reason: str
 ) -> dict[str, Any]:
-    """Return the note for a display stock has not set up, named as the user knows it."""
-    try:
-        device = stock.device_for_entry(hass, entry)
-    except stock.StockLayoutError:
-        device = None
+    """Return the note for a display stock has not set up, named as the user knows it.
+
+    Nothing here relies on how stock describes the device: the name is the
+    first one any of the entry's devices has, and the device is named only
+    when the entry has exactly one, so it cannot be the wrong one.
+    """
+    devices = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+    names = (device.name_by_user or device.name for device in devices)
     return {
-        "label": (device and (device.name_by_user or device.name)) or entry.title,
+        "label": next(filter(None, names), entry.title),
         "offered": False,
         "reason": reason,
-        "device_id": device and device.id,
+        "device_id": devices[0].id if len(devices) == 1 else None,
     }
 
 

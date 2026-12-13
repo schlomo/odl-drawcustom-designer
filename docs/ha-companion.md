@@ -132,7 +132,10 @@ the same zip a release attaches, versioned `0.0.0` for a local build.)
 ### Testing a pull request
 
 Every pull request builds the integration and keeps the zip for 14 days, so a
-change can be tried on a real Home Assistant before it is merged. **It is
+change can be tried on a real Home Assistant before it is merged. The zip is
+only there when the pull request's `ha-companion` check is green: it is
+uploaded after the build, the lint and both test legs passed, so a failing
+pull request offers none. **It is
 unmerged code that nobody has reviewed yet, and it runs inside your Home
 Assistant: only install a pull request whose author and changes you trust.**
 
@@ -179,8 +182,9 @@ as under "Updates") and restart.
   the **Display config** heading opens that display's device page in Home
   Assistant (battery, firmware, its entities, OpenDisplay's own settings) in
   a **new browser tab**, so the design stays open as it is. A display named
-  in the notice has the same **Open device** link when Home Assistant has a
-  device for it, which is where a display that is not offered gets fixed.
+  in the notice has the same **Open device** link when Home Assistant has
+  exactly one device for it, which is where a display that is not offered
+  gets fixed.
   There is no button on the Virtual display. The new tab is Home Assistant
   on the address you are already using; if you did not choose "Keep me
   logged in", Home Assistant asks you to log in again there.

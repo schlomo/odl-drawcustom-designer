@@ -2,7 +2,6 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } fr
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { buildThirdPartyMarkdown } from './thirdPartyNotices.ts'
-import { resolveGitPrNumber } from './gitRevision.ts'
 import { DEV_APP_VERSION, resolveAppVersion } from './version.ts'
 
 /**
@@ -47,7 +46,7 @@ export interface AssembleHaOptions {
  * build metadata (`0.0.0+pr.213`) when there is one. Anything else is a
  * broken pipeline input and fails.
  */
-export function manifestVersion(appVersion: string, pullRequest?: number): string {
+export function manifestVersion(appVersion: string, pullRequest?: string): string {
   if (appVersion === DEV_APP_VERSION) {
     return pullRequest === undefined ? '0.0.0' : `0.0.0+pr.${pullRequest}`
   }
@@ -58,13 +57,13 @@ export function manifestVersion(appVersion: string, pullRequest?: number): strin
 /**
  * The manifest version of the build this environment describes:
  * `APP_VERSION` from the release pipeline, and on a pull request run GitHub's
- * own `GITHUB_REF_NAME` (`<n>/merge`). Assembling and zipping both read it
- * here, so they cannot disagree.
+ * own `GITHUB_REF_NAME` (`<n>/merge`), its digits stamped as written.
+ * Assembling and zipping both read it here, so they cannot disagree.
  */
 export function manifestVersionFromEnv(env: Record<string, string | undefined>): string {
   return manifestVersion(
     resolveAppVersion({ envVersion: env.APP_VERSION }),
-    resolveGitPrNumber({ githubRefName: env.GITHUB_REF_NAME }),
+    /^(\d+)\/merge$/.exec(env.GITHUB_REF_NAME?.trim() ?? '')?.[1],
   )
 }
 

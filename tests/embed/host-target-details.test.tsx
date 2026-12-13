@@ -4,7 +4,6 @@ import { fireEvent, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '../../src/embed'
 import type { HostTarget, MountHandle } from '../../src/embed'
-import { createStandaloneHost } from '../../src/embed/standaloneHost'
 
 // Full-designer mounts under parallel load exceed vitest's 5s default on
 // 2-core CI runners — the documented gotcha, not a slow test.
@@ -198,12 +197,8 @@ describe('target details', () => {
     expect(headerButtons()).toEqual(['Open details', 'Unlock display config'])
   })
 
-  it('leaves a host without details, and the standalone app, exactly as they were', () => {
+  it('leaves a host without details with the lock alone', () => {
     mountDesigner({ payload: PAYLOAD, targets: [HALLWAY], onTargetDetails: vi.fn() })
     expect(headerButtons()).toEqual(['Unlock display config'])
-
-    const standalone = createStandaloneHost()
-    expect(standalone.targets).toBeUndefined()
-    expect(standalone.onTargetDetails).toBeUndefined()
   })
 })

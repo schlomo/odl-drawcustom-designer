@@ -318,7 +318,8 @@ test('target details: the host-named button sits left of the lock, reports the c
   await expect(details).toBeVisible()
   const [detailsBox, lockBox] = [await details.boundingBox(), await lock.boundingBox()]
   expect(detailsBox!.x + detailsBox!.width).toBeLessThanOrEqual(lockBox!.x)
-  expect(detailsBox!.y).toBe(lockBox!.y)
+  // Same row: the two boxes overlap vertically (subpixel layout rules out equality).
+  expect(Math.abs(detailsBox!.y - lockBox!.y)).toBeLessThan(lockBox!.height / 2)
 
   await details.click()
   await expect(page.getByTestId('target-log')).toHaveText('Details requested for: display.kitchen')

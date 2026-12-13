@@ -180,6 +180,44 @@ async def test_a_noted_display_without_a_device_names_none(
 
 
 @pytest.mark.usefixtures("companion")
+async def test_a_noted_display_keeps_its_name_and_device_without_the_bluetooth_connection(
+    hass: HomeAssistant,
+    add_stock_display: AddStockDisplay,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """The entry's only device names the display even when its address does not match."""
+    display = await add_stock_display(MONO)
+    assert await hass.config_entries.async_unload(display.entry.entry_id)
+    dr.async_get(hass).async_update_device(
+        display.device_id,
+        name_by_user="Hallway tag",
+        new_connections={(dr.CONNECTION_BLUETOOTH, "AA:BB:CC:DD:EE:F0")},
+    )
+    await hass.async_block_till_done()
+    (note,) = (await _displays(hass, hass_ws_client))["notes"]
+    assert (note["label"], note["device_id"]) == ("Hallway tag", display.device_id)
+
+
+@pytest.mark.usefixtures("companion")
+async def test_a_noted_display_with_several_devices_names_no_device(
+    hass: HomeAssistant,
+    add_stock_display: AddStockDisplay,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """With more than one device for the entry there is no telling which is the display."""
+    display = await add_stock_display(MONO)
+    assert await hass.config_entries.async_unload(display.entry.entry_id)
+    dr.async_get(hass).async_get_or_create(
+        config_entry_id=display.entry.entry_id,
+        connections={(dr.CONNECTION_BLUETOOTH, "AA:BB:CC:DD:EE:F1")},
+        name="Second device",
+    )
+    await hass.async_block_till_done()
+    (note,) = (await _displays(hass, hass_ws_client))["notes"]
+    assert (note["label"], note["device_id"]) == ("OpenDisplay Small Mono", None)
+
+
+@pytest.mark.usefixtures("companion")
 async def test_an_ignored_stock_discovery_is_not_a_display(
     hass: HomeAssistant,
     add_stock_display: AddStockDisplay,
