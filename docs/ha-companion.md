@@ -134,7 +134,19 @@ the same zip a release attaches, versioned `0.0.0` for a local build.)
 - **Display** picker: lists every OpenDisplay display whose config entry is
   loaded, and follows changes live: a display set up, reconfigured or
   unloaded while the panel is open appears, updates or disappears without a
-  reload. Until the first list arrives the panel says it is waiting for
+  reload. A display OpenDisplay knows but has not set up is **named in a
+  notice with the reason** instead of just missing, for example
+  "… is not offered here now: OpenDisplay is waiting for the display to
+  answer and retries by itself". That is usual for a while after a firmware
+  update or a repair: OpenDisplay reloads the display and must reach it
+  again, which Home Assistant retries on a timer or as soon as Bluetooth
+  hears the display. The notice goes away and the display is offered once
+  that worked. A display is offered and named too while OpenDisplay has
+  one of the two repairs open for which it refuses to send (a firmware 3
+  display that cannot draw its panel yet, or a display that lost its
+  settings): finish it under **Settings → Repairs**. A display that is being
+  set up is named for that moment as well, so the notice can appear briefly
+  whenever OpenDisplay reloads a display. Until the first list arrives the panel says it is waiting for
   it; a display that cannot be described (for example an unknown colour
   scheme) is left out and named in a visible error, the others stay
   usable. Picking one locks size and colours to that display; rotation stays
@@ -215,7 +227,26 @@ The companion reads the device description that stock itself caches in each
 of its config entries, parsed with the same library stock uses: the config
 bytes in `cached_state` → `config_tlv` (stock 4.0.1 and later), or the
 config JSON in `cached_state` → `config` (stock 4.0.0). Only config entries
-that are **loaded** count.
+that are **loaded** are offered, because OpenDisplay sends to no other; the
+others are named in the panel with the reason.
+
+### What the tests cannot see
+
+The tests run the real OpenDisplay release against a **simulated display**
+(`ha/tests/simulated_display.py`): it answers the commands OpenDisplay uses
+to read and write a display's configuration, so OpenDisplay's own setup,
+firmware 3 repair and `drawcustom` run unmodified
+(`ha/tests/test_stock_contract.py`). They prove that the companion offers
+exactly the displays OpenDisplay can draw on, with the size and colours
+OpenDisplay prepares, before and after the repair, and that an open panel
+is told when a display leaves and returns.
+
+They do not prove anything about real hardware: no real firmware, no real
+Bluetooth, no firmware install (only the reload that ends one), no timing.
+How long a real display stays unreachable after an update or a repair, and
+what it advertises meanwhile, is assumed. One real firmware 3.4.0 display's
+diagnostics were compared with what the simulation produces (same
+configuration blocks); nothing else was checked on hardware.
 
 All of this lives in one module (`custom_components/odl_designer/stock.py`)
 and is tested against the real stock release this repository pins. If a
@@ -249,9 +280,33 @@ What a stock release can change under the companion, and what you would see:
   option of that kind would make the display differ from the preview until
   the companion knows it.
 
-A scheduled job (`.github/workflows/stock-drift.yml`, `npm run
-ha:stock:latest`) fails on the day upstream's latest release is no longer
-the pinned one. To follow it:
+A scheduled job (`.github/workflows/stock-drift.yml`) does two things every
+day, both runnable on a laptop:
+
+- `npm run test:ha:latest`: if upstream's latest release is not the pinned
+  one, it is downloaded next to the pin and the Home Assistant tests run
+  against it. Red here means the companion is broken beside the release new
+  users install. It runs nothing while the pin is the latest release. The
+  test libraries stay those of the pinned release, so a failure can also
+  mean the new release needs newer libraries (step 2 below).
+- `npm run ha:stock:latest`: fails while the pinned release is not
+  upstream's latest, so the pin gets moved.
+
+The first step **runs upstream's newest release without a recorded hash**:
+nobody here has read that code, and the pin's sha256 does not cover it. That
+is accepted because finding out on the day of a release is the point, and
+because the job is isolated: it writes no cache (nothing it leaves behind
+can reach the release or Pages workflows), its checkout keeps no
+credentials, and its token can only read this public repository. On a
+laptop, `npm run test:ha:latest` runs that same code **with your own
+privileges**; run it only if you would install that release anyway.
+
+Red only in the second step: a new release the known tests pass beside.
+What neither proves: anything the tests do not already provoke (4.2.0's
+drive modes changed a send without failing one existing test), and
+anything about real displays ([What the tests cannot
+see](#what-the-tests-cannot-see)). The job posts nothing; you see it as a
+failed scheduled run. To follow a new release:
 
 1. Set `STOCK_RELEASE` in `tools/haStock.ts` to the new version, its
    `opendisplay.zip` URL and the zip's sha256 (`shasum -a 256`).
@@ -401,7 +456,9 @@ procedure end to end on a live system.
 | "The designer fork is installed under the OpenDisplay name…" | The fork is installed; follow "Migrating from the designer fork" in order, and never "Delete and uninstall". |
 | "… is not available to non-administrator users" | The source is outside `/local/`, media and font folders; move it there or ask an administrator. |
 | Preview: "plot: you may not read the history of …" | Your user may not read that entity. |
-| Display list empty | No stock config entry is loaded (device asleep and never cached, or entry disabled). |
+| Display list empty | No stock config entry is loaded (device asleep and never cached, or entry disabled). The notice names each such display and why. |
+| "… is not offered here now: OpenDisplay is waiting for the display to answer…" | OpenDisplay could not reach the display when it last (re)loaded it, typically after a firmware update or a repair. It retries by itself; waking the display or reloading the OpenDisplay entry speeds it up. The panel updates without a page reload. |
+| A display is still missing after the notice went away, until you reload the page | Not expected. Please report it with the Home Assistant log at **info** level for `homeassistant.config_entries` and **debug** for `custom_components.odl_designer`, and the browser console of the open panel. |
 | "OpenDisplay entry '…' has no data['cached_state']['config_tlv'] or ['config']" | Stock entry exists but has not cached the device's config yet (let stock connect to the device once), or a newer stock release changed its layout (report it). |
 | Preview: "font … not found …" | The font is in none of the font folders and is not built in; stock's send would fail on it too. |
 | Preview: "… is not allowed" | Add the directory/URL to `allowlist_external_dirs` / `allowlist_external_urls`. |

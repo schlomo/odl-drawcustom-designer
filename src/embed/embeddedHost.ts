@@ -1,4 +1,4 @@
-import { INDEXEDDB_NAME, normalizeImportedPayload } from '../core'
+import { APP_TITLE, INDEXEDDB_NAME, normalizeImportedPayload } from '../core'
 import type { AppBootstrap } from '../ui/bootstrap/appBootstrap'
 import { DEFAULT_DISPLAY_CONFIG } from '../ui/preferences/displayConfig'
 import type { DesignerDemo, DesignerHost } from './host'
@@ -102,6 +102,15 @@ function openPersistence(
   return createMountStore(persistenceDatabaseName(key), hostOwnsStates)
 }
 
+/** The host's header title, or the product name when it gave none. */
+function headerTitle(title: unknown): string {
+  if (title === undefined) return APP_TITLE
+  if (typeof title !== 'string' || title.trim() === '') {
+    throw new TypeError(`Invalid title: expected non-empty text, got ${JSON.stringify(title)}`)
+  }
+  return title.trim()
+}
+
 /**
  * Embedded host adapter (issue #72, ADR-017): what the public
  * `mount(container, options)` API builds. Shadow-isolated DOM, host-supplied
@@ -137,6 +146,7 @@ export function createEmbeddedHost(options: MountOptions): DesignerHost {
   let provisional: AppBootstrap | null = null
   return {
     styleScope: 'shadow',
+    title: headerTitle(options.title),
     theme: { owner: 'host', value: options.theme ?? 'light' },
     fill: 'container',
     shareLink: false,

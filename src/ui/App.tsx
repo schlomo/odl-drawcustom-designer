@@ -50,7 +50,7 @@ import { hostSuppliedTheme, type DesignerHost } from '../embed/host'
 import type { DesignerStatus } from '../embed/types'
 import { reportVariables, serializeYamlPayload, type DrawElement } from '../core'
 import type { AddElementResult } from './hooks/useProjectState'
-import { APP_GITHUB_REPO_URL, APP_HEADER_LEGAL_HTML, APP_TITLE } from '../core'
+import { APP_GITHUB_REPO_URL, APP_HEADER_LEGAL_HTML } from '../core'
 import { logoUrl } from '../assets/bundled-urls'
 
 /**
@@ -893,7 +893,7 @@ export function App({ bootstrap, host }: AppProps) {
                 height={603}
               />
             </a>
-            <h1 className="truncate text-lg font-semibold tracking-tight">{APP_TITLE}</h1>
+            <h1 className="truncate text-lg font-semibold tracking-tight">{host.title}</h1>
           </div>
           <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5">
             <HeaderMetaRow visible={visibleMetaSegments} />

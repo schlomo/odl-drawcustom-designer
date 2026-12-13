@@ -57,6 +57,7 @@ import { mount } from './odl-drawcustom-designer.js'
 const handle = mount(document.getElementById('designer'), {
   payload: yamlString,          // initial drawcustom YAML (list of elements)
   demo: { payload: demoYaml, variables: demoVars }, // optional: your own Load Demo — see below
+  title: 'My product',          // optional: the name in the designer's header — see below
   states: { /* see below */ },  // initial states for template preview
   theme: 'dark',                // 'light' | 'dark', scoped to the container
   targets: [ /* see below */ ], // the displays you know about
@@ -786,6 +787,10 @@ mount(container, { payload: starter, persistence: { key: 'my-app-designer' } })
 - **Shared across tabs:** two tabs of one origin mounting the same key share one store; the last write wins.
 - The store's database connection is closed when the mount goes away (after `destroy()` has flushed pending writes, or on a failed mount).
 
+### `title`
+
+Optional text for the designer's header, for a host that presents the designer under a name of its own. Fixed at mount; there is no setter. Absent, the header shows the designer's product name. The text is trimmed; an empty or non-string `title` throws out of `mount()` before the container is touched. The mount never reads or writes the page's `document.title`.
+
 ### `theme`
 
 `'light' | 'dark'`, applied as a class on the designer's wrapper element inside the mount's shadow root — embedded mounts never touch `document.documentElement` or `localStorage` theme preferences. Because every instance carries its own wrapper and stylesheet, two mounts on one page can hold different themes simultaneously.
@@ -832,6 +837,7 @@ Everything that would otherwise be an `embedded` conditional in the React shell 
 | Policy | Standalone | Embedded (`mount()`) |
 |--------|-----------|----------------------|
 | `styleScope` | `page` (page's own stylesheet) | `shadow` (isolated root + injected CSS) |
+| `title` | the product name (ADR-014) | the `title` mount option, or the product name |
 | `theme` | `{ owner: 'designer' }` — persisted preference on `document.documentElement`, theme toggle shown | `{ owner: 'host', value }` — fixed, scoped to the mount wrapper |
 | `fill` | `viewport` | `container` |
 | `shareLink` | `true` | `false` |

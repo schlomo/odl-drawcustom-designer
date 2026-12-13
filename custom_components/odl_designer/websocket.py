@@ -5,8 +5,13 @@ A subscription, not a one-shot read: the companion no longer waits for stock
 stock entries are still setting up. The current list is sent at once, and a
 fresh one whenever a stock entry is added, removed, loads, unloads or changes
 its data, or one of its devices changes in the device registry (a renamed
-display). Building the list never fails as a whole: a display that cannot be
-described is left out and named in the event's `error`.
+display), or stock opens or closes a repair issue. Building the list never
+fails as a whole: a display that cannot be described is left out and named in
+the event's `error`.
+
+No stock display is ever left out without a word: one that stock has not set
+up (yet) is named in the event's `notes` with the reason, and so is one that
+is offered while stock has a repair open for it.
 """
 
 from __future__ import annotations
@@ -22,7 +27,7 @@ from homeassistant.config_entries import (
     ConfigEntryChange,
 )
 from homeassistant.core import Event, HomeAssistant, callback
-from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import device_registry as dr, issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from . import stock
@@ -32,21 +37,48 @@ from .const import DOMAIN
 _LOGGER = logging.getLogger(__name__)
 
 
+OPEN_REPAIR_NOTE = (
+    "OpenDisplay has a repair open for it under Settings > Repairs and refuses "
+    "to send to it until the repair is done"
+)
+
+
+def _by_label(item: dict[str, Any]) -> str:
+    return item["label"].casefold()
+
+
+def _label(hass: HomeAssistant, entry: ConfigEntry) -> str:
+    """Return the name the user knows the display of `entry` by."""
+    for device in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id):
+        if name := device.name_by_user or device.name:
+            return name
+    return entry.title
+
+
 async def async_list_displays(
     hass: HomeAssistant,
-) -> tuple[list[dict[str, Any]], dict[str, str]]:
-    """Return every loaded stock display as a designer target, and the ones that failed.
+) -> tuple[list[dict[str, Any]], dict[str, str], list[dict[str, Any]]]:
+    """Return the stock displays as designer targets, the ones that failed, and notes.
 
     One display that cannot be described never hides the others: it is left
-    out, and its problem is returned keyed by its config entry id.
+    out, and its problem is returned keyed by its config entry id. The notes
+    name every display that is not offered because stock has not set it up,
+    and every offered one that stock has a repair open for.
     """
     targets = []
     problems: dict[str, str] = {}
-    for entry in stock.loaded_entries(hass):
+    notes: list[dict[str, Any]] = []
+    for entry in stock.entries(hass):
         try:
+            if (reason := stock.not_offered_reason(entry)) is not None:
+                notes.append(
+                    {"label": _label(hass, entry), "offered": False, "reason": reason}
+                )
+                continue
             config = stock.display_config(entry)
             device = stock.device_for_entry(hass, entry)
             spec = await async_display_spec(hass, config.displays[0])
+            blocked = stock.send_is_blocked_by_repair(hass, entry)
         except stock.StockLayoutError as err:
             problems[entry.entry_id] = str(err)
             continue
@@ -59,14 +91,11 @@ async def async_list_displays(
                 f"{type(err).__name__}: {err}"
             )
             continue
-        targets.append(
-            {
-                "id": device.id,
-                "label": device.name_by_user or device.name or entry.title,
-                "display": spec,
-            }
-        )
-    return sorted(targets, key=lambda target: target["label"].casefold()), problems
+        label = device.name_by_user or device.name or entry.title
+        targets.append({"id": device.id, "label": label, "display": spec})
+        if blocked:
+            notes.append({"label": label, "offered": True, "reason": OPEN_REPAIR_NOTE})
+    return sorted(targets, key=_by_label), problems, sorted(notes, key=_by_label)
 
 
 async def async_displays_message(
@@ -74,16 +103,17 @@ async def async_displays_message(
 ) -> tuple[dict[str, Any], dict[str, str]]:
     """Return one displays event, and its problems keyed by config entry id."""
     try:
-        displays, problems = await async_list_displays(hass)
+        displays, problems, notes = await async_list_displays(hass)
     except Exception as err:
         _LOGGER.debug("Cannot list the OpenDisplay displays", exc_info=True)
-        displays = []
+        displays, notes = [], []
         problems = {"": f"cannot list the displays: {type(err).__name__}: {err}"}
     message = {
         "displays": displays,
         # For expanding /local/ in what the panel sends to drawcustom.
         "www_dir": hass.config.path("www"),
         "error": "; ".join(problems.values()) or None,
+        "notes": notes,
     }
     return message, problems
 
@@ -144,9 +174,15 @@ async def ws_subscribe_displays(
         if stock.is_stock_device_event(hass, event.data):
             schedule()
 
+    @callback
+    def issue_changed(event: Event[ir.EventIssueRegistryUpdatedData]) -> None:
+        if stock.is_stock_issue_event(event.data):
+            schedule()
+
     unsubscribers = [
         async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, entry_changed),
         hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, device_changed),
+        hass.bus.async_listen(ir.EVENT_REPAIRS_ISSUE_REGISTRY_UPDATED, issue_changed),
     ]
 
     @callback

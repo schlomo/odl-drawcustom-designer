@@ -48,6 +48,12 @@ export interface DesignerHost {
    *   not cross.
    */
   readonly styleScope: 'shadow' | 'page'
+  /**
+   * The name in the shell's header: the product name (ADR-014) for the
+   * standalone app, or the name an embedding host gave this mount
+   * (`MountOptions.title`). Required, so no adapter gets one by accident.
+   */
+  readonly title: string
   /** Who decides the theme, and where it is applied. */
   readonly theme: HostThemePolicy
   /**

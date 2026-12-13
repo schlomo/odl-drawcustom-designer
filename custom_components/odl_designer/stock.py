@@ -25,7 +25,7 @@ from awesomeversion import AwesomeVersion
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import device_registry as dr, issue_registry as ir
 from homeassistant.helpers.device_registry import CONNECTION_BLUETOOTH
 from homeassistant.loader import (
     Integration,
@@ -129,9 +129,66 @@ async def async_stock_problem(hass: HomeAssistant) -> StockProblem | None:
     return None
 
 
-def loaded_entries(hass: HomeAssistant) -> list[ConfigEntry]:
-    """Return the stock config entries that are set up."""
-    return hass.config_entries.async_loaded_entries(STOCK_DOMAIN)
+def entries(hass: HomeAssistant) -> list[ConfigEntry]:
+    """Return the stock config entry of every display, set up or not.
+
+    A discovery the user ignored is an entry too, but no display.
+    """
+    return hass.config_entries.async_entries(STOCK_DOMAIN, include_ignore=False)
+
+
+def not_offered_reason(entry: ConfigEntry) -> str | None:
+    """Return why the display of `entry` cannot be a target now; None when it is set up.
+
+    Stock sets a display up by talking to it. After a firmware update or a
+    repair it reloads the entry, and a display that is restarting, redrawing
+    or asleep does not answer: Home Assistant then keeps the entry in setup
+    retry until it does, and `opendisplay.drawcustom` refuses it meanwhile.
+    """
+    if entry.state is ConfigEntryState.LOADED:
+        return None
+    if entry.disabled_by is not None:
+        return "it is disabled in Home Assistant"
+    detail = f" ({entry.reason})" if entry.reason else ""
+    if entry.state is ConfigEntryState.SETUP_RETRY:
+        return (
+            "OpenDisplay is waiting for the display to answer and retries by "
+            f"itself{detail}. This is usual after a firmware update or a repair "
+            "and while a battery display sleeps; it is offered here as soon as "
+            "OpenDisplay has set it up"
+        )
+    if entry.state is ConfigEntryState.SETUP_IN_PROGRESS:
+        return (
+            "OpenDisplay is setting it up; it is offered here as soon as that is done"
+        )
+    return (
+        f"OpenDisplay has not set it up (state: {entry.state.value}){detail}; "
+        "see Settings > Devices & services > OpenDisplay"
+    )
+
+
+# The repair issues stock refuses to send for (stock's services.py asks for
+# exactly these two, by id): a firmware 3 display without drive data for its
+# panel, and a display that lost its settings.
+_BLOCKING_ISSUE_PREFIXES = ("needs_migration_", "settings_lost_")
+
+
+def send_is_blocked_by_repair(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Return whether stock refuses to send to the display of `entry` until a repair is done.
+
+    Stock asks whether the issue exists, so one the user ignored still blocks.
+    Its other repair issues (a new key, a move over USB) do not stop a send.
+    """
+    issues = ir.async_get(hass)
+    return any(
+        issues.async_get_issue(STOCK_DOMAIN, f"{prefix}{entry.entry_id}") is not None
+        for prefix in _BLOCKING_ISSUE_PREFIXES
+    )
+
+
+def is_stock_issue_event(data: Mapping[str, Any]) -> bool:
+    """Return whether an issue registry event concerns a stock repair issue."""
+    return data.get("domain") == STOCK_DOMAIN
 
 
 def _config_from_tlv(cached: str) -> GlobalConfig:

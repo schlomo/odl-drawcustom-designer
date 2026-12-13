@@ -98,6 +98,7 @@ npm run build:ha      # assemble dist-ha/custom_components/odl_designer (pytest 
 npm run lint:ha       # ruff on ha/ and the integration
 npm run test:ha       # pytest, HA 2026.12.0 (fetches the pinned stock release first)
 npm run test:ha:min   # pytest, HA 2026.11.0 — the supported floor
+npm run test:ha:latest # pytest beside upstream's latest stock release, if it is not the pinned one (daily job)
 ```
 
 The HA legs need [`uv`](https://docs.astral.sh/uv/) and `unzip` on `PATH`.

@@ -7,9 +7,10 @@ and the bytes users install -- never from the source tree.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Iterator
 from dataclasses import dataclass
 from itertools import count
+import os
 from pathlib import Path
 import re
 import sys
@@ -21,17 +22,24 @@ from homeassistant.helpers import device_registry as dr
 from packaging.version import Version
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
+from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 from pytest_homeassistant.typing import RecorderInstanceContextManager
 
 from .displays import Panel, cached_state, cached_state_4_0_0
+from .simulated_display import SimulatedDisplays, simulated_displays
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SOURCE = REPO_ROOT / "custom_components" / "odl_designer"
 ASSEMBLED_ROOT = REPO_ROOT / "dist-ha"
 ASSEMBLED = ASSEMBLED_ROOT / "custom_components" / "odl_designer"
-STOCK_VERSION = re.search(
-    r"version: '([^']+)'", (REPO_ROOT / "tools" / "haStock.ts").read_text()
-).group(1)  # type: ignore[union-attr]
+# The pinned stock release, unless `npm run test:ha:latest` (tools/haStock.ts)
+# asks for upstream's latest one it has just fetched.
+STOCK_VERSION = (
+    os.environ.get("HA_STOCK_VERSION")
+    or re.search(
+        r"version: '([^']+)'", (REPO_ROOT / "tools" / "haStock.ts").read_text()
+    ).group(1)  # type: ignore[union-attr]
+)
 STOCK_ROOT = REPO_ROOT / ".cache" / "ha-stock" / STOCK_VERSION
 STOCK = STOCK_ROOT / "custom_components" / "opendisplay"
 # Stock 4.0.1 moved the cached device config from JSON to the config bytes and
@@ -142,6 +150,19 @@ def add_stock_display(hass: HomeAssistant) -> AddStockDisplay:
         return StockDisplay(entry=entry, device_id=device.id, panel=panel)
 
     return add
+
+
+@pytest.fixture
+def displays_in_range(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> Iterator[SimulatedDisplays]:
+    """Put simulated displays in range of the real stock integration (simulated_display.py).
+
+    Stock's firmware update entity asks GitHub for releases: it gets no answer.
+    """
+    aioclient_mock.get(re.compile(r"https://api\.github\.com/.*"), status=404)
+    with simulated_displays(hass) as displays:
+        yield displays
 
 
 @pytest.fixture

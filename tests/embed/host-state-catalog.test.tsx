@@ -51,6 +51,7 @@ function createTestHost(
   const bootstrap = bootstrapWith(elements, states)
   const host: DesignerHost = {
     styleScope: 'shadow',
+    title: 'Designer under test',
     theme: { owner: 'host', value: 'light' },
     fill: 'container',
     shareLink: false,

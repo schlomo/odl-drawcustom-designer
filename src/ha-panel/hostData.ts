@@ -3,7 +3,7 @@
  * and the pure translations from it into designer pushes.
  */
 import type { EmbedTheme, HostDisplaySpec, HostStates, HostTarget } from '../embed/index.ts'
-import type { SubscribeConnection } from './templatePrerender.ts'
+import type { ReconnectingConnection } from './templatePrerender.ts'
 
 export interface HassStateObject {
   state?: unknown
@@ -17,7 +17,7 @@ export interface HomeAssistant {
   themes?: { darkMode?: unknown }
   /** Replaced by Home Assistant whenever its configuration (e.g. the loaded integrations) changes. */
   config?: unknown
-  connection?: SubscribeConnection
+  connection?: ReconnectingConnection
   callWS<T>(message: Record<string, unknown>): Promise<T>
   callService(
     domain: string,
@@ -36,6 +36,20 @@ export interface DisplaysResult {
   displays: { id: string; label: string; display: HostDisplaySpec }[]
   www_dir: string
   error?: string | null
+  /**
+   * What the user should know about single displays: one OpenDisplay has not
+   * set up (`offered: false`, so it is not in `displays`), or one that is
+   * offered while OpenDisplay has a repair open for it.
+   */
+  notes?: { label: string; offered: boolean; reason: string }[]
+}
+
+/** The notes as the panel shows them, one line per display; `null` for none. */
+export function notesText(result: DisplaysResult): string | null {
+  const lines = (result.notes ?? []).map(({ label, offered, reason }) =>
+    offered ? `${label}: ${reason}.` : `${label} is not offered here now: ${reason}.`,
+  )
+  return lines.length ? lines.join('\n') : null
 }
 
 export const SUBSCRIBE_DISPLAYS = 'odl_designer/subscribe_displays'
