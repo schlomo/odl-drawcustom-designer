@@ -389,7 +389,11 @@ const handle = mount(document.getElementById('designer'), {
     if (previewShouldFail) {
       // Rejecting is how a host reports failure; the designer states it in the
       // preview area and shows no image rather than a stale one.
-      throw new Error('the display did not answer the render request')
+      // A real host's message can carry a long unbreakable token (a URL, a
+      // path); the designer must wrap it inside the canvas area.
+      throw new Error(
+        'the display did not answer the render request http://display-kitchen.local:8080/api/v1/render/display.kitchen/preview-request-0123456789abcdef0123456789abcdef',
+      )
     }
     const designPng = await handle.getPngBlob()
     return stampHostPreview(designPng, context)
