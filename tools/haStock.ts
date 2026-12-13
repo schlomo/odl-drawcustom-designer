@@ -136,17 +136,16 @@ export async function latestStockRelease(
 }
 
 /**
- * Fetch and extract upstream's latest release next to the pinned one.
+ * Fetch and extract `latest`, upstream's latest release, next to the pinned one.
  * Nothing vouches for an unpinned release but the download itself: the sha256
  * recorded beside the extraction is the one just computed, and is printed so
  * a later pin can be compared with it.
  */
 export async function ensureLatestStockIntegration(
   cacheDir: string,
-  resolve: ResolveUrl = resolveUrl,
+  latest: { version: string; url: string },
   fetchImpl: FetchBytes = fetchBytes,
 ): Promise<StockRelease & { root: string }> {
-  const latest = await latestStockRelease(resolve)
   const bytes = await fetchImpl(latest.url)
   const release = { ...latest, sha256: sha256Hex(bytes) }
   const root = await ensureStockIntegration(cacheDir, release, async () => bytes)
@@ -181,12 +180,12 @@ export async function testLatest(
   run: RunHaTests = runHaTests,
   report: Pick<Console, 'log' | 'error'> = console,
 ): Promise<number> {
-  const { version } = await latestStockRelease(resolve)
-  if (version === withoutTagPrefix(pinned.version)) {
-    report.log(`Stock OpenDisplay ${version} is the pinned release: the pull request tests already cover it`)
+  const release = await latestStockRelease(resolve)
+  if (release.version === withoutTagPrefix(pinned.version)) {
+    report.log(`Stock OpenDisplay ${release.version} is the pinned release: the pull request tests already cover it`)
     return 0
   }
-  const latest = await ensureLatestStockIntegration(cacheDir, resolve, fetchImpl)
+  const latest = await ensureLatestStockIntegration(cacheDir, release, fetchImpl)
   report.log(`Testing beside stock OpenDisplay ${latest.version} (unpinned, sha256 ${latest.sha256}) at ${latest.root}`)
   const status = run(latest.version)
   if (status === 0) {

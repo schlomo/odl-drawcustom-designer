@@ -38,8 +38,8 @@ _LOGGER = logging.getLogger(__name__)
 
 
 OPEN_REPAIR_NOTE = (
-    "OpenDisplay has a repair open for it under Settings > Repairs; until it is "
-    "confirmed, sending to it can be refused"
+    "OpenDisplay has a repair open for it under Settings > Repairs and refuses "
+    "to send to it until the repair is done"
 )
 
 
@@ -69,15 +69,16 @@ async def async_list_displays(
     problems: dict[str, str] = {}
     notes: list[dict[str, Any]] = []
     for entry in stock.entries(hass):
-        if (reason := stock.not_offered_reason(entry)) is not None:
-            notes.append(
-                {"label": _label(hass, entry), "offered": False, "reason": reason}
-            )
-            continue
         try:
+            if (reason := stock.not_offered_reason(entry)) is not None:
+                notes.append(
+                    {"label": _label(hass, entry), "offered": False, "reason": reason}
+                )
+                continue
             config = stock.display_config(entry)
             device = stock.device_for_entry(hass, entry)
             spec = await async_display_spec(hass, config.displays[0])
+            blocked = stock.send_is_blocked_by_repair(hass, entry)
         except stock.StockLayoutError as err:
             problems[entry.entry_id] = str(err)
             continue
@@ -92,7 +93,7 @@ async def async_list_displays(
             continue
         label = device.name_by_user or device.name or entry.title
         targets.append({"id": device.id, "label": label, "display": spec})
-        if stock.has_open_repair(hass, entry):
+        if blocked:
             notes.append({"label": label, "offered": True, "reason": OPEN_REPAIR_NOTE})
     return sorted(targets, key=_by_label), problems, sorted(notes, key=_by_label)
 

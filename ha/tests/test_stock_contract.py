@@ -16,12 +16,14 @@ The contract, checked in each state a display goes through:
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 from unittest.mock import patch
 
+from homeassistant.components.update import UpdateEntity
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -29,6 +31,7 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from opendisplay import ColorScheme, GlobalConfig, Rotation, preview_image
+from opendisplay.firmware import UpdateOutcome, UpdateResult
 from opendisplay.models.enums import ICType
 from PIL import Image
 import pytest
@@ -46,9 +49,8 @@ from pytest_homeassistant.typing import (
 from custom_components.odl_designer import stock
 
 from .displays import Panel, device_config as sleeping_device_config
-from .render_client import CORNER, TEXT, render
+from .render_client import CORNER, TEXT, assert_same_image, render
 from .simulated_display import SimulatedDisplay, SimulatedDisplays
-from .test_rotation_parity import _assert_same
 
 pytestmark = pytest.mark.usefixtures("companion", "config_dir")
 
@@ -107,12 +109,35 @@ async def _set_up_by_stock(
 
 
 async def _move_to_firmware_3(
-    hass: HomeAssistant, entry: ConfigEntry, display: SimulatedDisplay
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    display: SimulatedDisplay,
+    *,
+    answers_afterwards: bool = True,
 ) -> None:
-    """Reload the entry, as stock's update entity does when an install ends."""
-    display.run_firmware(*FIRMWARE_3)
-    await hass.config_entries.async_reload(entry.entry_id)
-    await hass.async_block_till_done()
+    """Install firmware 3 through stock's update entity.
+
+    Stock connects to the display, hands the image to py-opendisplay and then
+    does what it does after an install. Only the transfer itself is stood in
+    for (the simulated display has no bootloader): the display runs the new
+    firmware once the image "arrived".
+    """
+    entity_id = er.async_get(hass).async_get_entity_id(
+        "update", "opendisplay", f"{entry.unique_id}-firmware"
+    )
+    assert entity_id, "stock offers no firmware update entity for this display"
+    update_entity = hass.data["domain_entities"]["update"][entity_id]
+    assert isinstance(update_entity, UpdateEntity)
+
+    async def transfer(*_args: Any, **_kwargs: Any) -> UpdateResult:
+        display.run_firmware(*FIRMWARE_3)
+        display.answers = answers_afterwards
+        version = ".".join(map(str, FIRMWARE_3))
+        return UpdateResult(UpdateOutcome.UPDATED, "2.3.0", version, "")
+
+    with patch("custom_components.opendisplay.update.firmware_update", transfer):
+        await update_entity._async_update_with("3.4.0", b"firmware image")
+    await hass.async_block_till_done(wait_background_tasks=True)
 
 
 async def _confirm_repair(
@@ -163,13 +188,15 @@ async def _next(client: MockHAClientWebSocket) -> dict:
 
 async def _next_with(client: MockHAClientWebSocket, labels: list[str]) -> dict:
     """Return the next event that lists `labels` and names no display as being set up."""
-    while True:
-        event = await _next(client)
-        setting_up = any("setting it up" in note["reason"] for note in event["notes"])
-        if [
-            target["label"] for target in event["displays"]
-        ] == labels and not setting_up:
-            return event
+    async with asyncio.timeout(5):
+        while True:
+            event = await _next(client)
+            setting_up = any(
+                "setting it up" in note["reason"] for note in event["notes"]
+            )
+            listed = [target["label"] for target in event["displays"]]
+            if listed == labels and not setting_up:
+                return event
 
 
 async def _stock_can_draw(hass: HomeAssistant, device_id: str) -> bool:
@@ -227,7 +254,7 @@ async def _assert_contract(
         )
         assert status == 200, preview
         assert preview.size == (spec["renderWidth"], spec["renderHeight"])
-        _assert_same(
+        assert_same_image(
             preview,
             preview_image(frames[-1], config=stock_config, rotate=Rotation.ROTATE_0),
         )
@@ -365,9 +392,8 @@ async def test_a_display_gone_after_its_firmware_update_is_named_until_it_is_hea
     panel_client, first = await _subscribe(hass, hass_ws_client)
     assert [target["label"] for target in first["displays"]] == ["Updating"]
 
-    display.answers = False
     monkeypatch.setattr("custom_components.opendisplay.SETUP_DEADLINE_S", 0.2)
-    await _move_to_firmware_3(hass, entry, display)
+    await _move_to_firmware_3(hass, entry, display, answers_afterwards=False)
     assert entry.state is ConfigEntryState.SETUP_RETRY
     told = await _next_with(panel_client, [])
 

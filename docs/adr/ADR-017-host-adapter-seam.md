@@ -64,6 +64,7 @@ Everything that was a mode conditional is now policy declared by a
 | Member | Why it is host policy |
 |--------|----------------------|
 | `styleScope: 'shadow' \| 'page'` | Embedded needs bidirectional CSS isolation (issue #21); the standalone SPA must stay in the page DOM — its theme class lives on `document.documentElement`, which `.dark`-descendant selectors cannot cross a shadow boundary |
+| `title: string` | The name in the shell's header: the product name ([ADR-014](ADR-014-product-naming.md)) standalone, the host's `title` mount option embedded (added 2026-12-13). Required, so no adapter gets a name by default |
 | `theme: { owner: 'designer' } \| { owner: 'host', value }` | Replaces three shell conditionals at once: apply-to-document, which theme the shell paints, and whether the theme toggle is offered |
 | `fill: 'viewport' \| 'container'` | Shell height: full page vs host-sized container |
 | `shareLink: boolean` | The share URL is the app's own URL ([ADR-005](ADR-005-share-hash-format.md)) — an embedding host page has none |

@@ -38,7 +38,7 @@ import {
 } from './hostData.ts'
 import { containKeyEvents } from './keyContainment.ts'
 import { installUnsavedWorkWarning } from './unsavedWork.ts'
-import { haTemplateRenderer, prerenderElements, type SubscribeConnection } from './templatePrerender.ts'
+import { haTemplateRenderer, prerenderElements, type ReconnectingConnection } from './templatePrerender.ts'
 
 export const PANEL_TAG = 'odl-designer-panel'
 const PANEL_TITLE = 'Visual Designer'
@@ -92,7 +92,7 @@ export class OdlDesignerPanel extends HTMLElement {
   private session = 0
   private subscription: Promise<(() => unknown) | null> | null = null
   // The connection whose `ready` (it is up again) the panel listens to.
-  private watched: SubscribeConnection | null = null
+  private watched: ReconnectingConnection | null = null
   // After a refused subscription: the `hass` it was refused under. It is
   // retried once Home Assistant's config or connection is a new object (an
   // integration loaded, a reconnect) — never per state update, never by timer.
@@ -279,11 +279,11 @@ export class OdlDesignerPanel extends HTMLElement {
     this.subscribeDisplays()
   }
 
-  private watch(connection: SubscribeConnection | null): void {
+  private watch(connection: ReconnectingConnection | null): void {
     if (this.watched === connection) return
-    this.watched?.removeEventListener?.('ready', this.resubscribe)
+    this.watched?.removeEventListener('ready', this.resubscribe)
     this.watched = connection
-    connection?.addEventListener?.('ready', this.resubscribe)
+    connection?.addEventListener('ready', this.resubscribe)
   }
 
   private applyDisplays(event: DisplaysResult): void {

@@ -27,8 +27,7 @@ from pytest_homeassistant.typing import ClientSessionGenerator
 
 from .conftest import REPO_ROOT, STOCK_VERSION
 from .displays import Panel, cached_state, device_config
-from .render_client import CORNER, TEXT, render
-from .test_rotation_parity import _assert_same
+from .render_client import CORNER, TEXT, assert_same_image, render
 
 pytestmark = [
     pytest.mark.usefixtures("companion", "config_dir"),
@@ -169,7 +168,7 @@ async def test_the_panels_send_is_what_the_preview_shows(
     sent = await _sent_frame(
         hass, display_in_mono_mode, stock_frames, drive_mode=PANEL_CALL["drive_mode"]
     )
-    _assert_same(preview, sent)
+    assert_same_image(preview, sent)
 
 
 async def test_a_send_that_names_no_drive_mode_would_not_match(

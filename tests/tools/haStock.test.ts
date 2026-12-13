@@ -144,10 +144,11 @@ describe('testLatest (--test-latest)', () => {
     const cache = cacheDir()
     const run = vi.fn(() => 0)
     const report = { log: vi.fn(), error: vi.fn() }
+    const resolve = vi.fn(latestIs('v4.4.0'))
     const status = await testLatest(
       cache,
       pinned,
-      latestIs('v4.4.0'),
+      resolve,
       async (url) => {
         fetched.push(url)
         return zip
@@ -159,6 +160,7 @@ describe('testLatest (--test-latest)', () => {
     expect(fetched).toEqual([
       'https://github.com/OpenDisplay/Home_Assistant_Integration/releases/download/v4.4.0/opendisplay.zip',
     ])
+    expect(resolve).toHaveBeenCalledOnce()
     expect(run).toHaveBeenCalledWith('4.4.0')
     expect(existsSync(join(cache, '4.4.0/custom_components/opendisplay/manifest.json'))).toBe(true)
     expect(report.error).not.toHaveBeenCalled()
@@ -174,7 +176,11 @@ describe('testLatest (--test-latest)', () => {
 
   it('records the sha256 of what it downloaded, since nothing pins it', async () => {
     const zip = zipWithManifest()
-    const latest = await ensureLatestStockIntegration(cacheDir(), latestIs('4.4.0'), async () => zip)
+    const latest = await ensureLatestStockIntegration(
+      cacheDir(),
+      { version: '4.4.0', url: 'https://example/opendisplay.zip' },
+      async () => zip,
+    )
     expect(latest.sha256).toBe(sha256Hex(zip))
     expect(latest.version).toBe('4.4.0')
   })

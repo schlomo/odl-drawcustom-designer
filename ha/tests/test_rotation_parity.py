@@ -19,13 +19,13 @@ from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant
 from opendisplay import ColorScheme, Rotation, preview_image
-from PIL import Image, ImageChops
+from PIL import Image
 import pytest
 from pytest_homeassistant.typing import ClientSessionGenerator
 
 from .conftest import AddStockDisplay
 from .displays import Panel, device_config
-from .render_client import CORNER, TEXT, render
+from .render_client import CORNER, TEXT, assert_same_image, render
 
 pytestmark = pytest.mark.usefixtures("companion", "config_dir")
 
@@ -93,13 +93,13 @@ async def test_preview_equals_stock_prepared_frame(
     assert status == 200, preview
     sent = await _stock_frame(hass, display.device_id, rotate, stock_frames)
     logical = preview_image(sent, config=device_config(panel), rotate=Rotation(rotate))
-    _assert_same(preview, logical)
+    assert_same_image(preview, logical)
     # The logical surface: the payload's coordinate space, quarter turns swapped.
     if (base + rotate) % 180 == 90:
         assert preview.size == (128, 296)
     else:
         assert preview.size == (296, 128)
-    _assert_same(_turn_clockwise(preview, (base + rotate) % 360), sent)
+    assert_same_image(_turn_clockwise(preview, (base + rotate) % 360), sent)
 
 
 def _turn_clockwise(image: Image.Image, degrees: int) -> Image.Image:
@@ -110,14 +110,6 @@ def _turn_clockwise(image: Image.Image, degrees: int) -> Image.Image:
         270: Image.Transpose.ROTATE_90,
     }
     return image.transpose(transposes[degrees]) if degrees else image
-
-
-def _assert_same(actual: Image.Image, expected: Image.Image) -> None:
-    assert actual.size == expected.size
-    assert (
-        ImageChops.difference(actual.convert("RGB"), expected.convert("RGB")).getbbox()
-        is None
-    )
 
 
 async def test_quarter_turns_preview_the_same_logical_surface(
@@ -139,4 +131,4 @@ async def test_quarter_turns_preview_the_same_logical_surface(
         client, {"device_id": display.device_id, "payload": PAYLOAD, "rotate": 270}
     )
     assert ninety.size == (128, 296)
-    _assert_same(ninety, two_seventy)
+    assert_same_image(ninety, two_seventy)

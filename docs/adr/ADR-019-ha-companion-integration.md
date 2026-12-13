@@ -489,7 +489,9 @@ set up against a simulated display, `ha/tests/simulated_display.py`):
   display of the same panel reported in stock's diagnostics.
 - Stock reloads the config entry when a firmware install ends (`update.py`,
   `async_schedule_reload`) and again when the repair has written the config
-  (`repairs.py`). Each reload sets the display up by connecting to it
+  (`repairs.py`). Both are exercised: the tests install through stock's
+  update entity (`_async_update_with`; only py-opendisplay's image transfer
+  is stood in for) and confirm stock's repair flow. Each reload sets the display up by connecting to it
   (`__init__.py`, `async_setup_entry`). A display stock does not treat as
   deep-sleeping is never set up from the cache: if it does not answer, or
   Home Assistant has no connectable advertisement of it, setup raises
@@ -514,8 +516,13 @@ the display leaving and returning in the tests, on the old code as well.
    (`stock.entries`). An entry stock has not set up is not offered (stock's
    `drawcustom` refuses it) but is returned in `notes` with the reason
    (`stock.not_offered_reason`: waiting for the display, being set up,
-   disabled, failed). An offered display with an open stock repair issue is
-   named too, because stock refuses to send to it until the repair is done.
+   disabled, failed). An offered display is named too while one of the two
+   repair issues exists for which stock's send refuses (`needs_migration_…`,
+   `settings_lost_…`; `services.py` asks for exactly these by id, also when
+   the user ignored the issue). Stock's other repair issues do not stop a
+   send and are not named. An ignored discovery (`SOURCE_IGNORE`) is not a
+   display and is skipped. Everything read about one entry happens inside
+   that entry's own failure boundary, so one entry cannot empty the list.
    The panel shows the notes in its notice banner. Notes are part of the
    subscription event, so they appear and clear without a reload; the
    subscription also listens to the repair issue registry for stock's
@@ -556,6 +563,12 @@ Assistant tests against it, pin unchanged; it runs nothing while the pin is
 the latest release. `stock-drift.yml` runs it before the pin comparison, so
 "a new release exists" and "the companion is broken beside it" are two
 different reds. The unpinned download has no recorded sha256 (nothing to
-compare it with); its computed sha256 is printed. The test libraries stay
+compare it with); its computed sha256 is printed. So the daily job executes
+upstream code nobody here has read. Accepted, because learning of a break on
+the day of the release is the purpose; contained, because that job writes no
+cache (one saved after untrusted code ran could be restored by the release
+workflow, which can publish), checks out without persisted credentials and
+holds a read-only token. On a laptop the same command runs that code with
+the developer's privileges. The test libraries stay
 the pinned release's, so a failure can also mean the new release needs newer
 libraries.

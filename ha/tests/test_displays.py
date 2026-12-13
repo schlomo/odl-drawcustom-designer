@@ -9,9 +9,13 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from homeassistant.config_entries import ConfigEntry, ConfigEntryDisabler
+from homeassistant.config_entries import (
+    SOURCE_IGNORE,
+    ConfigEntry,
+    ConfigEntryDisabler,
+)
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import device_registry as dr, issue_registry as ir
 from opendisplay import ColorScheme
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
@@ -150,6 +154,101 @@ async def test_a_disabled_stock_display_is_named_as_disabled(
         False,
         "it is disabled in Home Assistant",
     )
+
+
+@pytest.mark.usefixtures("companion")
+async def test_an_ignored_stock_discovery_is_not_a_display(
+    hass: HomeAssistant,
+    add_stock_display: AddStockDisplay,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """A discovery the user chose to ignore is no display: neither offered nor named."""
+    kept = await add_stock_display(BWR)
+    MockConfigEntry(
+        domain="opendisplay",
+        title="Ignored",
+        unique_id="AA:BB:CC:DD:EE:99",
+        source=SOURCE_IGNORE,
+    ).add_to_hass(hass)
+    answer = await _displays(hass, hass_ws_client)
+    assert _ids(answer) == [kept.device_id]
+    assert answer["notes"] == []
+
+
+@pytest.mark.usefixtures("companion")
+async def test_an_entry_that_cannot_be_judged_leaves_the_others_listed_and_named(
+    hass: HomeAssistant,
+    add_stock_display: AddStockDisplay,
+    hass_ws_client: WebSocketGenerator,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failure while judging one entry costs that entry only."""
+    from custom_components.odl_designer import stock
+
+    kept = await add_stock_display(BWR)
+    gone = await add_stock_display(MONO)
+    broken = await add_stock_display(BWRY)
+    assert await hass.config_entries.async_unload(gone.entry.entry_id)
+    reason = stock.not_offered_reason
+
+    def failing_for_one(entry: ConfigEntry) -> str | None:
+        if entry is broken.entry:
+            raise RuntimeError("state exploded")
+        return reason(entry)
+
+    monkeypatch.setattr(stock, "not_offered_reason", failing_for_one)
+    answer = await _displays(hass, hass_ws_client)
+    assert _ids(answer) == [kept.device_id]
+    assert [note["label"] for note in answer["notes"]] == ["OpenDisplay Small Mono"]
+    assert "state exploded" in answer["error"]
+    assert broken.entry.title in answer["error"]
+
+
+@pytest.mark.usefixtures("companion")
+async def test_only_a_stock_repair_that_blocks_sending_is_named(
+    hass: HomeAssistant,
+    add_stock_display: AddStockDisplay,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """Stock refuses to send for two of its repairs; its others say nothing about sending."""
+    from custom_components.opendisplay import repairs
+
+    display = await add_stock_display(BWR)
+    entry = display.entry
+    client, result = await _subscribe(hass, hass_ws_client)
+    assert result["success"], result
+    assert (await _next(client))["notes"] == []
+
+    repairs.async_update_esp_usb_move_issue(hass, entry, [("board", "Board")])
+    await hass.async_block_till_done()
+    assert repairs.esp_usb_move_issue_id(entry) in {
+        issue_id for _, issue_id in ir.async_get(hass).issues
+    }
+
+    ir.async_create_issue(
+        hass,
+        "opendisplay",
+        repairs.settings_lost_issue_id(entry),
+        is_fixable=True,
+        severity=ir.IssueSeverity.ERROR,
+        translation_key="settings_lost",
+        data={"entry_id": entry.entry_id},
+    )
+    assert repairs.async_display_lost_settings(hass, entry)
+    # The first event since the subscription began is the blocking repair's:
+    # the offer to move over USB caused none.
+    blocked = await _next(client)
+    (note,) = blocked["notes"]
+    assert (note["label"], note["offered"]) == ("OpenDisplay Medium BWR", True)
+    assert "refuses to send" in note["reason"]
+
+    # Stock asks whether the issue exists, so ignoring it changes nothing.
+    ir.async_ignore_issue(
+        hass, "opendisplay", repairs.settings_lost_issue_id(entry), True
+    )
+    await hass.async_block_till_done()
+    ir.async_delete_issue(hass, "opendisplay", repairs.settings_lost_issue_id(entry))
+    assert (await _next(client))["notes"] == []
 
 
 @pytest.mark.usefixtures("companion")

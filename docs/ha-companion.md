@@ -141,9 +141,12 @@ the same zip a release attaches, versioned `0.0.0` for a local build.)
   update or a repair: OpenDisplay reloads the display and must reach it
   again, which Home Assistant retries on a timer or as soon as Bluetooth
   hears the display. The notice goes away and the display is offered once
-  that worked. A display with an open OpenDisplay repair is offered and
-  named too: OpenDisplay refuses to send to it until the repair is done
-  (**Settings → Repairs**). Until the first list arrives the panel says it is waiting for
+  that worked. A display is offered and named too while OpenDisplay has
+  one of the two repairs open for which it refuses to send (a firmware 3
+  display that cannot draw its panel yet, or a display that lost its
+  settings): finish it under **Settings → Repairs**. A display that is being
+  set up is named for that moment as well, so the notice can appear briefly
+  whenever OpenDisplay reloads a display. Until the first list arrives the panel says it is waiting for
   it; a display that cannot be described (for example an unknown colour
   scheme) is left out and named in a visible error, the others stay
   usable. Picking one locks size and colours to that display; rotation stays
@@ -288,6 +291,15 @@ day, both runnable on a laptop:
   mean the new release needs newer libraries (step 2 below).
 - `npm run ha:stock:latest`: fails while the pinned release is not
   upstream's latest, so the pin gets moved.
+
+The first step **runs upstream's newest release without a recorded hash**:
+nobody here has read that code, and the pin's sha256 does not cover it. That
+is accepted because finding out on the day of a release is the point, and
+because the job is isolated: it writes no cache (nothing it leaves behind
+can reach the release or Pages workflows), its checkout keeps no
+credentials, and its token can only read this public repository. On a
+laptop, `npm run test:ha:latest` runs that same code **with your own
+privileges**; run it only if you would install that release anyway.
 
 Red only in the second step: a new release the known tests pass beside.
 What neither proves: anything the tests do not already provoke (4.2.0's

@@ -34,9 +34,16 @@ export interface SubscribeConnection {
     message: Record<string, unknown>,
     options?: { resubscribe?: boolean },
   ): Promise<() => Promise<void> | void>
-  /** `ready` fires once the connection is up again after it was lost. */
-  addEventListener?(type: 'ready', listener: () => void): void
-  removeEventListener?(type: 'ready', listener: () => void): void
+}
+
+/**
+ * A connection that also says when it is up again after it was lost
+ * (`ready`). Whoever subscribes with `resubscribe: false` needs this, or the
+ * subscription ends with the first reconnect.
+ */
+export interface ReconnectingConnection extends SubscribeConnection {
+  addEventListener(type: 'ready', listener: () => void): void
+  removeEventListener(type: 'ready', listener: () => void): void
 }
 
 function errorText(err: unknown): string {

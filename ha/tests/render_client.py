@@ -5,7 +5,7 @@ from __future__ import annotations
 import io
 from typing import Any
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 RENDER_URL = "/api/odl_designer/render"
 
@@ -28,3 +28,12 @@ async def render(client: Any, body: dict[str, Any]) -> tuple[int, Image.Image | 
         assert response.content_type == "image/png"
         return 200, Image.open(io.BytesIO(await response.read()))
     return response.status, await response.json()
+
+
+def assert_same_image(actual: Image.Image, expected: Image.Image) -> None:
+    """Assert two images have the same size and the same pixels."""
+    assert actual.size == expected.size
+    assert (
+        ImageChops.difference(actual.convert("RGB"), expected.convert("RGB")).getbbox()
+        is None
+    )

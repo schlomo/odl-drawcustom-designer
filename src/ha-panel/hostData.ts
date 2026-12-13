@@ -3,7 +3,7 @@
  * and the pure translations from it into designer pushes.
  */
 import type { EmbedTheme, HostDisplaySpec, HostStates, HostTarget } from '../embed/index.ts'
-import type { SubscribeConnection } from './templatePrerender.ts'
+import type { ReconnectingConnection } from './templatePrerender.ts'
 
 export interface HassStateObject {
   state?: unknown
@@ -17,7 +17,7 @@ export interface HomeAssistant {
   themes?: { darkMode?: unknown }
   /** Replaced by Home Assistant whenever its configuration (e.g. the loaded integrations) changes. */
   config?: unknown
-  connection?: SubscribeConnection
+  connection?: ReconnectingConnection
   callWS<T>(message: Record<string, unknown>): Promise<T>
   callService(
     domain: string,

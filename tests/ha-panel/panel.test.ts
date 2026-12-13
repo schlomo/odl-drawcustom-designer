@@ -251,7 +251,7 @@ describe('odl-designer-panel', () => {
     await connect(hass)
     const before = hass.subscribers.at(-1)!
     hass.reconnect()
-    await vi.waitFor(() => expect(hass.connection.subscribeMessage).toHaveBeenCalledTimes(2))
+    expect(hass.connection.subscribeMessage).toHaveBeenCalledTimes(2)
     const hall = { displays: [{ id: 'dev2', label: 'Hall', display: SPEC }], www_dir: '/config/www', error: null }
     hass.emitDisplays(hall)
     expect(targetIds(mounted.handle!.setTargets.mock.calls.at(-1)![0])).toEqual(['dev2'])

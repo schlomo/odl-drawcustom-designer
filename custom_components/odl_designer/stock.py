@@ -130,8 +130,11 @@ async def async_stock_problem(hass: HomeAssistant) -> StockProblem | None:
 
 
 def entries(hass: HomeAssistant) -> list[ConfigEntry]:
-    """Return every stock config entry, set up or not."""
-    return hass.config_entries.async_entries(STOCK_DOMAIN)
+    """Return the stock config entry of every display, set up or not.
+
+    A discovery the user ignored is an entry too, but no display.
+    """
+    return hass.config_entries.async_entries(STOCK_DOMAIN, include_ignore=False)
 
 
 def not_offered_reason(entry: ConfigEntry) -> str | None:
@@ -164,18 +167,22 @@ def not_offered_reason(entry: ConfigEntry) -> str | None:
     )
 
 
-def has_open_repair(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Return whether stock has an active repair issue for the display of `entry`.
+# The repair issues stock refuses to send for (stock's services.py asks for
+# exactly these two, by id): a firmware 3 display without drive data for its
+# panel, and a display that lost its settings.
+_BLOCKING_ISSUE_PREFIXES = ("needs_migration_", "settings_lost_")
 
-    Stock names the entry in each of its repair issues (`data["entry_id"]`).
-    While one is open stock can refuse to send (a firmware 3 display without
-    drive data for its panel), although the display is set up.
+
+def send_is_blocked_by_repair(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Return whether stock refuses to send to the display of `entry` until a repair is done.
+
+    Stock asks whether the issue exists, so one the user ignored still blocks.
+    Its other repair issues (a new key, a move over USB) do not stop a send.
     """
+    issues = ir.async_get(hass)
     return any(
-        issue.domain == STOCK_DOMAIN
-        and issue.active
-        and (issue.data or {}).get("entry_id") == entry.entry_id
-        for issue in ir.async_get(hass).issues.values()
+        issues.async_get_issue(STOCK_DOMAIN, f"{prefix}{entry.entry_id}") is not None
+        for prefix in _BLOCKING_ISSUE_PREFIXES
     )
 
 

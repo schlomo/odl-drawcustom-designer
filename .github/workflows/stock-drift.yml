@@ -18,6 +18,14 @@
 #
 # Thin CI (AGENTS.md): both live in tools/haStock.ts
 # (tests/tools/haStock.test.ts) and run the same on a laptop.
+#
+# SECURITY: step 1 runs upstream's newest release, which nobody here has read
+# and no recorded hash vouches for. So this job must stay unable to hand
+# anything on: it writes NO cache (a cache saved here could be restored by
+# the release and Pages workflows), its checkout keeps no credentials, and
+# its token can only read the repository. Do not add `cache:` to setup-node,
+# do not enable the uv cache, do not add actions/cache or an artifact upload,
+# and do not widen `permissions`.
 name: Stock OpenDisplay pin
 
 on:
@@ -31,18 +39,20 @@ permissions:
 jobs:
   pin-is-latest:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-          cache: npm
 
       - uses: astral-sh/setup-uv@v10.4.2
         with:
-          enable-cache: true
-          cache-dependency-glob: ha/uv.lock
+          enable-cache: false
 
       - run: npm ci
       - run: npm run build:ha
