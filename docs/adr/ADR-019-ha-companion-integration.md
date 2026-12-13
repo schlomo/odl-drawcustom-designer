@@ -101,8 +101,8 @@ All knowledge of stock's private state lives in
 [`custom_components/odl_designer/stock.py`](../../custom_components/odl_designer/stock.py)
 and nowhere else: the domain/version floor, the `cached_state` key paths of the device config
 (parsed with py-opendisplay's own parsers), the device ↔ entry
-mapping (device registry → bluetooth MAC → stock entry by unique id), and the
-LOADED-entry filter. Any surprise raises `StockLayoutError` naming the entry
+mapping (device registry → bluetooth MAC → stock entry by unique id), which
+entries stock can send to (LOADED) and why another one cannot be offered. Any surprise raises `StockLayoutError` naming the entry
 title and the missing key — never a guessed display. Tests run it against
 entries the **real pinned stock release** set up (see Testing).
 
@@ -470,3 +470,92 @@ is unchanged. The full name is defined once in `const.py` (`NAME`), the
 panel title once in `const.py` (`PANEL_TITLE`) and once in
 `src/ha-panel/panel.ts`; manifest, translations and `hacs.json` repeat it
 because Home Assistant reads them as data.
+
+## Amendment 2026-12-13: no display leaves the list silently
+
+**Defect.** A display updated from firmware 2 to firmware 3 through stock's
+update entity, then repaired through stock's repair flow, was missing from
+the picker with no message, and came back after a browser reload some time
+later. A second display on firmware 2 was listed throughout.
+
+**What was measured** (`ha/tests/test_stock_contract.py`, real stock 4.3.0
+set up against a simulated display, `ha/tests/simulated_display.py`):
+
+- The config stock caches after the firmware 3 repair is readable: the
+  companion lists the display in all three states (firmware 2, firmware 3
+  before the repair, firmware 3 after it) and its preview equals the frame
+  stock prepares. The hypothesis "the repair writes something `stock.py`
+  cannot read" is refuted. The blocks stock wrote match what a real repaired
+  display of the same panel reported in stock's diagnostics.
+- Stock reloads the config entry when a firmware install ends (`update.py`,
+  `async_schedule_reload`) and again when the repair has written the config
+  (`repairs.py`). Each reload sets the display up by connecting to it
+  (`__init__.py`, `async_setup_entry`). A display stock does not treat as
+  deep-sleeping is never set up from the cache: if it does not answer, or
+  Home Assistant has no connectable advertisement of it, setup raises
+  `ConfigEntryNotReady` and the entry is in `SETUP_RETRY`. Stock registers
+  nothing that ends that state; Home Assistant retries on a timer (5 s
+  doubling up to 10 min) or at once when its Bluetooth discovery hears the
+  display again (`config_entries.py`, `_abort_if_unique_id_configured`).
+  Home Assistant logs this at INFO only.
+- The companion offered LOADED entries only and said nothing about the
+  others. That was the silent path: for the whole retry window the display
+  was absent from the list with no banner and no repair issue.
+
+Whether the reported display was in that state during the reported window
+is not verified: the available log was WARNING-level and no config entry
+state was captured. Why the open page did not show the display again by
+itself is not explained by the server side: an open subscription receives
+the display leaving and returning in the tests, on the old code as well.
+
+**Decisions.**
+
+1. `async_list_displays` walks **every** stock entry
+   (`stock.entries`). An entry stock has not set up is not offered (stock's
+   `drawcustom` refuses it) but is returned in `notes` with the reason
+   (`stock.not_offered_reason`: waiting for the display, being set up,
+   disabled, failed). An offered display with an open stock repair issue is
+   named too, because stock refuses to send to it until the repair is done.
+   The panel shows the notes in its notice banner. Notes are part of the
+   subscription event, so they appear and clear without a reload; the
+   subscription also listens to the repair issue registry for stock's
+   issues.
+2. **Still the cache, not `entry.runtime_data.device_config`** (proposed in
+   PR 210). For a LOADED entry the two agree: stock writes the cache after
+   every live setup, and the contract test compares the companion's preview
+   with the frame stock prepares from its runtime config. An entry that is
+   not LOADED has no runtime data at all, so reading it would not have
+   offered the display either, and offering from the cache alone would offer
+   a display the send refuses. One piece of private state stays one.
+3. **The panel owns its resubscription.** It subscribes with
+   `resubscribe: false` and subscribes again itself on the connection's
+   `ready` event. The library's own resubscription drops a refused one
+   without telling the caller (after a Home Assistant restart the command
+   is unknown until the companion is set up), which would leave an open
+   page with a dead list. Not shown to be what happened in the report.
+4. **The simulated display** speaks py-opendisplay's wire protocol below its
+   `Transport` (read/write config, firmware version, ident) so stock's real
+   setup, cache write, repair flow and `drawcustom` run unmodified. It is
+   not firmware: what real hardware does during a firmware install, a
+   redraw or a reconnect is assumed, not measured
+   ([docs/ha-companion.md](../ha-companion.md#what-the-tests-cannot-see)).
+
+## Amendment 2026-12-13: the header says "Visual Designer"
+
+Inside the panel the designer's header showed the standalone product name.
+The embed API gained an optional `title` mount option (ADR-017 host policy
+`DesignerHost.title`, required on every adapter; the standalone adapter
+passes the product name of ADR-014, which is unchanged). The panel passes
+"Visual Designer". The mount never sets `document.title`.
+
+## Amendment 2026-12-13: the daily job tests upstream's latest release
+
+`npm run test:ha:latest` (`tools/haStock.ts --test-latest`) fetches
+upstream's latest stock release next to the pinned one and runs the Home
+Assistant tests against it, pin unchanged; it runs nothing while the pin is
+the latest release. `stock-drift.yml` runs it before the pin comparison, so
+"a new release exists" and "the companion is broken beside it" are two
+different reds. The unpinned download has no recorded sha256 (nothing to
+compare it with); its computed sha256 is printed. The test libraries stay
+the pinned release's, so a failure can also mean the new release needs newer
+libraries.

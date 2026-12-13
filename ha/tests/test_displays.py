@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryDisabler
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from opendisplay import ColorScheme
@@ -120,11 +120,36 @@ async def test_unloaded_stock_entries_are_not_targets(
     add_stock_display: AddStockDisplay,
     hass_ws_client: WebSocketGenerator,
 ) -> None:
-    """Only LOADED stock entries can be sent to, so only they are offered."""
+    """Only LOADED stock entries can be sent to, so only they are offered; the rest is named."""
     kept = await add_stock_display(BWR)
     gone = await add_stock_display(MONO)
     assert await hass.config_entries.async_unload(gone.entry.entry_id)
-    assert _ids(await _displays(hass, hass_ws_client)) == [kept.device_id]
+    answer = await _displays(hass, hass_ws_client)
+    assert _ids(answer) == [kept.device_id]
+    (note,) = answer["notes"]
+    assert (note["label"], note["offered"]) == ("OpenDisplay Small Mono", False)
+    assert "not set it up" in note["reason"]
+
+
+@pytest.mark.usefixtures("companion")
+async def test_a_disabled_stock_display_is_named_as_disabled(
+    hass: HomeAssistant,
+    add_stock_display: AddStockDisplay,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """A display the user disabled is not a silent gap either."""
+    display = await add_stock_display(MONO)
+    await hass.config_entries.async_set_disabled_by(
+        display.entry.entry_id, ConfigEntryDisabler.USER
+    )
+    await hass.async_block_till_done()
+    answer = await _displays(hass, hass_ws_client)
+    assert answer["displays"] == []
+    (note,) = answer["notes"]
+    assert (note["offered"], note["reason"]) == (
+        False,
+        "it is disabled in Home Assistant",
+    )
 
 
 @pytest.mark.usefixtures("companion")
@@ -329,7 +354,7 @@ async def test_a_failed_build_is_an_error_event_and_the_subscription_lives_on(
     """Even a failure outside any one display reaches the panel, and later builds recover."""
     from custom_components.odl_designer import stock
 
-    loaded_entries = stock.loaded_entries
+    entries = stock.entries
     calls = 0
 
     def failing_once(hass_: HomeAssistant):
@@ -337,9 +362,9 @@ async def test_a_failed_build_is_an_error_event_and_the_subscription_lives_on(
         calls += 1
         if calls == 1:
             raise RuntimeError("registry exploded")
-        return loaded_entries(hass_)
+        return entries(hass_)
 
-    monkeypatch.setattr(stock, "loaded_entries", failing_once)
+    monkeypatch.setattr(stock, "entries", failing_once)
     client, result = await _subscribe(hass, hass_ws_client)
     assert result["success"], result
     first = await _next(client)

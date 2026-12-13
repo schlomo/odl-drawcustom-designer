@@ -4,14 +4,20 @@
 # The Home Assistant companion (custom_components/odl_designer) reads private
 # state of the stock OpenDisplay integration, and its tests run against ONE
 # pinned stock release (tools/haStock.ts). The Marketplace installs upstream's
-# latest. This job fails while the two differ, so a new upstream release is
-# noticed the day it appears instead of by a user. It tests nothing itself:
-# bumping the pin in a pull request is what runs the tests (pages.yml,
-# `ha-companion`).
+# latest. This job does two things, daily:
 #
-# Thin CI (AGENTS.md): the comparison lives in tools/haStock.ts
-# (tests/tools/haStock.test.ts) and runs the same on a laptop:
-# `npm run ha:stock:latest`.
+#   1. `npm run test:ha:latest`: when upstream's latest release is not the
+#      pin, run the Home Assistant tests beside that release, pin unchanged.
+#      Red here = the companion is broken for new users right now.
+#   2. `npm run ha:stock:latest`: fail while the pin is not the latest
+#      release, so the pin gets bumped (that is what makes every pull request
+#      test the release users install).
+#
+# Red only in step 2 = a new release the tests pass beside; bump the pin.
+# Neither step sees real displays or real firmware.
+#
+# Thin CI (AGENTS.md): both live in tools/haStock.ts
+# (tests/tools/haStock.test.ts) and run the same on a laptop.
 name: Stock OpenDisplay pin
 
 on:
@@ -31,5 +37,14 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
+          cache: npm
 
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: ha/uv.lock
+
+      - run: npm ci
+      - run: npm run build:ha
+      - run: npm run test:ha:latest
       - run: npm run ha:stock:latest

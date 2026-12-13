@@ -36,6 +36,20 @@ export interface DisplaysResult {
   displays: { id: string; label: string; display: HostDisplaySpec }[]
   www_dir: string
   error?: string | null
+  /**
+   * What the user should know about single displays: one OpenDisplay has not
+   * set up (`offered: false`, so it is not in `displays`), or one that is
+   * offered while OpenDisplay has a repair open for it.
+   */
+  notes?: { label: string; offered: boolean; reason: string }[]
+}
+
+/** The notes as the panel shows them, one line per display; `null` for none. */
+export function notesText(result: DisplaysResult): string | null {
+  const lines = (result.notes ?? []).map(({ label, offered, reason }) =>
+    offered ? `${label}: ${reason}.` : `${label} is not offered here now: ${reason}.`,
+  )
+  return lines.length ? lines.join('\n') : null
 }
 
 export const SUBSCRIBE_DISPLAYS = 'odl_designer/subscribe_displays'

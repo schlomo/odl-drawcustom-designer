@@ -4,7 +4,8 @@
  * here and in `custom_components/odl_designer/`, never in `src/embed/`.
  *
  * Data in: displays from the companion's `odl_designer/subscribe_displays`
- * subscription (pushed again whenever a stock entry loads, unloads or changes),
+ * subscription (pushed again whenever a stock entry loads, unloads or changes;
+ * made anew by the panel itself whenever Home Assistant's connection comes back),
  * states and theme from `hass`. Intent out: `renderPreview` posts to the
  * companion's own render endpoint (it never touches a stock entity or
  * device); the `send` action calls the public `opendisplay.drawcustom`.
@@ -31,12 +32,13 @@ import {
   SUBSCRIBE_DISPLAYS,
   errorMessage,
   type HomeAssistant,
+  notesText,
   targetsFrom,
   themeOf,
 } from './hostData.ts'
 import { containKeyEvents } from './keyContainment.ts'
 import { installUnsavedWorkWarning } from './unsavedWork.ts'
-import { haTemplateRenderer, prerenderElements } from './templatePrerender.ts'
+import { haTemplateRenderer, prerenderElements, type SubscribeConnection } from './templatePrerender.ts'
 
 export const PANEL_TAG = 'odl-designer-panel'
 const PANEL_TITLE = 'Visual Designer'
@@ -59,7 +61,7 @@ const CSS = `
 .mount>*{width:100%!important;height:100%!important;max-width:none!important;box-sizing:border-box}
 .error{padding:12px 16px;color:var(--error-color,#db4437);border-bottom:1px solid var(--error-color,#db4437)}
 .error[hidden]{display:none}
-.notice{padding:12px 16px;color:var(--secondary-text-color,#57534e);border-bottom:1px solid var(--divider-color,#e7e5e4)}
+.notice{white-space:pre-line;padding:12px 16px;color:var(--secondary-text-color,#57534e);border-bottom:1px solid var(--divider-color,#e7e5e4)}
 .notice[hidden]{display:none}
 .topbar{display:flex;align-items:center;gap:8px;box-sizing:border-box;height:calc(48px + var(--safe-area-inset-top,env(safe-area-inset-top,0px)));padding:var(--safe-area-inset-top,env(safe-area-inset-top,0px)) 4px 0;flex:0 0 auto;border-bottom:1px solid var(--divider-color,#e7e5e4);background:var(--app-header-background-color,var(--primary-background-color,#fafaf9));color:var(--app-header-text-color,var(--primary-text-color,#1c1917));font-size:20px}
 .topbar[hidden]{display:none}
@@ -89,6 +91,8 @@ export class OdlDesignerPanel extends HTMLElement {
   // awaited carries an older number and must not land.
   private session = 0
   private subscription: Promise<(() => unknown) | null> | null = null
+  // The connection whose `ready` (it is up again) the panel listens to.
+  private watched: SubscribeConnection | null = null
   // After a refused subscription: the `hass` it was refused under. It is
   // retried once Home Assistant's config or connection is a new object (an
   // integration loaded, a reconnect) — never per state update, never by timer.
@@ -173,6 +177,7 @@ export class OdlDesignerPanel extends HTMLElement {
     this.session++
     void this.subscription?.then((unsubscribe) => unsubscribe?.())
     this.subscription = null
+    this.watch(null)
     this.refusedUnder = null
     this.displays = null
     this.selectedTargetId = null
@@ -229,6 +234,7 @@ export class OdlDesignerPanel extends HTMLElement {
   private subscribeDisplays(): void {
     const hass = this._hass
     const connection = hass?.connection
+    if (connection && this.isConnected) this.watch(connection)
     if (this.subscription || !hass || !connection || !this.isConnected) return
     const refused = this.refusedUnder
     if (refused && refused.config === hass.config && refused.connection === connection) return
@@ -237,7 +243,7 @@ export class OdlDesignerPanel extends HTMLElement {
     this.subscription = connection
       .subscribeMessage((event) => {
         if (session === this.session) this.applyDisplays(event as DisplaysResult)
-      }, { type: SUBSCRIBE_DISPLAYS })
+      }, { type: SUBSCRIBE_DISPLAYS }, { resubscribe: false })
       .then(
         (unsubscribe) => {
           if (session !== this.session) {
@@ -259,11 +265,32 @@ export class OdlDesignerPanel extends HTMLElement {
       )
   }
 
+  /**
+   * Home Assistant came back (a restart, a network drop): the server has
+   * forgotten the subscription. The panel subscribes again itself, so a
+   * refusal (the companion still starting) is shown and retried like the
+   * first one. Left to the connection, a refused resubscription is dropped
+   * without a word and the list on screen would never change again.
+   */
+  private readonly resubscribe = (): void => {
+    this.session++
+    this.subscription = null
+    this.refusedUnder = null
+    this.subscribeDisplays()
+  }
+
+  private watch(connection: SubscribeConnection | null): void {
+    if (this.watched === connection) return
+    this.watched?.removeEventListener?.('ready', this.resubscribe)
+    this.watched = connection
+    connection?.addEventListener?.('ready', this.resubscribe)
+  }
+
   private applyDisplays(event: DisplaysResult): void {
     this.displays = event
     this.wwwDir = event.www_dir
     this.displaySpecs = new Map(event.displays.map((d) => [d.id, d.display]))
-    this.showBanner('.notice', null)
+    this.showBanner('.notice', notesText(event))
     this.showError(event.error ? `${PANEL_TITLE} cannot read the OpenDisplay displays: ${event.error}` : null)
     if (this.handle) {
       this.handle.setTargets(targetsFrom(event))
@@ -312,6 +339,7 @@ export class OdlDesignerPanel extends HTMLElement {
     try {
       this.handle = mount(mountEl, {
         payload: '[]\n',
+        title: PANEL_TITLE,
         // Sidebar navigation destroys this element: the work must outlive it.
         persistence: { key: PERSISTENCE_KEY },
         demo: HA_DEMO,

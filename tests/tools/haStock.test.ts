@@ -5,11 +5,13 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   checkLatest,
+  ensureLatestStockIntegration,
   ensureStockIntegration,
   resolveUrl,
   sha256Hex,
   STOCK_LATEST_URL,
   stockPinDrift,
+  testLatest,
   type StockRelease,
 } from '../../tools/haStock'
 
@@ -118,6 +120,63 @@ describe('checkLatest (--check-latest)', () => {
     expect(await checkLatest(pinned, latestIs('4.4.0'), report)).toBe(1)
     expect(report.error).toHaveBeenCalledWith(expect.stringContaining('4.4.0'))
     expect(report.log).not.toHaveBeenCalled()
+  })
+})
+
+describe('testLatest (--test-latest)', () => {
+  const pinned: StockRelease = { version: '4.3.0', url: 'https://example/stock.zip', sha256: '0'.repeat(64) }
+  const latestIs = (tag: string) => async () =>
+    `https://github.com/OpenDisplay/Home_Assistant_Integration/releases/tag/${tag}`
+
+  it('runs nothing while the pin is the latest release', async () => {
+    const run = vi.fn(() => 0)
+    const fetchImpl = vi.fn(async () => zipWithManifest())
+    const report = { log: vi.fn(), error: vi.fn() }
+    expect(await testLatest(cacheDir(), pinned, latestIs('4.3.0'), fetchImpl, run, report)).toBe(0)
+    expect(run).not.toHaveBeenCalled()
+    expect(fetchImpl).not.toHaveBeenCalled()
+    expect(report.log.mock.calls[0][0]).toMatch(/4\.3\.0 is the pinned release/)
+  })
+
+  it('extracts a newer upstream release beside the pin and runs the tests against it', async () => {
+    const zip = zipWithManifest()
+    const fetched: string[] = []
+    const cache = cacheDir()
+    const run = vi.fn(() => 0)
+    const report = { log: vi.fn(), error: vi.fn() }
+    const status = await testLatest(
+      cache,
+      pinned,
+      latestIs('v4.4.0'),
+      async (url) => {
+        fetched.push(url)
+        return zip
+      },
+      run,
+      report,
+    )
+    expect(status).toBe(0)
+    expect(fetched).toEqual([
+      'https://github.com/OpenDisplay/Home_Assistant_Integration/releases/download/v4.4.0/opendisplay.zip',
+    ])
+    expect(run).toHaveBeenCalledWith('4.4.0')
+    expect(existsSync(join(cache, '4.4.0/custom_components/opendisplay/manifest.json'))).toBe(true)
+    expect(report.error).not.toHaveBeenCalled()
+  })
+
+  it('passes a test failure on, naming the release users install and the pin', async () => {
+    const zip = zipWithManifest()
+    const report = { log: vi.fn(), error: vi.fn() }
+    const status = await testLatest(cacheDir(), pinned, latestIs('4.4.0'), async () => zip, () => 3, report)
+    expect(status).toBe(3)
+    expect(report.error.mock.calls[0][0]).toMatch(/FAILS.*4\.4\.0.*pin is 4\.3\.0/)
+  })
+
+  it('records the sha256 of what it downloaded, since nothing pins it', async () => {
+    const zip = zipWithManifest()
+    const latest = await ensureLatestStockIntegration(cacheDir(), latestIs('4.4.0'), async () => zip)
+    expect(latest.sha256).toBe(sha256Hex(zip))
+    expect(latest.version).toBe('4.4.0')
   })
 })
 

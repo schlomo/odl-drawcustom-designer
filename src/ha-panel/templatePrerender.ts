@@ -24,10 +24,19 @@ export type TemplateRenderer = (template: string, variables: Readonly<Record<str
 
 /** The slice of `hass.connection` this module uses. */
 export interface SubscribeConnection {
+  /**
+   * By default Home Assistant's connection sends the subscription again after
+   * a reconnect and tells nobody when that is refused; `resubscribe: false`
+   * leaves it to the caller.
+   */
   subscribeMessage(
     callback: (event: unknown) => void,
     message: Record<string, unknown>,
+    options?: { resubscribe?: boolean },
   ): Promise<() => Promise<void> | void>
+  /** `ready` fires once the connection is up again after it was lost. */
+  addEventListener?(type: 'ready', listener: () => void): void
+  removeEventListener?(type: 'ready', listener: () => void): void
 }
 
 function errorText(err: unknown): string {

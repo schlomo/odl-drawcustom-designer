@@ -45,6 +45,7 @@ const NO_EVENT = Symbol('no event')
 function fakeHass(displays: () => Promise<unknown>) {
   const subscribers: DisplaysListener[] = []
   const unsubscribed: DisplaysListener[] = []
+  const ready = new Set<() => void>()
   const hass = {
     states: { 'sun.sun': { state: 'above_horizon', attributes: { friendly_name: 'Sun' } } },
     themes: { darkMode: true },
@@ -56,7 +57,12 @@ function fakeHass(displays: () => Promise<unknown>) {
     subscribers,
     unsubscribed,
     emitDisplays: (event: unknown) => subscribers.at(-1)!(event),
+    /** Home Assistant's connection is up again after it was lost. */
+    reconnect: () => ready.forEach((listener) => listener()),
+    readyListeners: ready,
     connection: {
+      addEventListener: (_type: 'ready', listener: () => void) => void ready.add(listener),
+      removeEventListener: (_type: 'ready', listener: () => void) => void ready.delete(listener),
       subscribeMessage: vi.fn(async (cb: (event: unknown) => void, message: Record<string, unknown>) => {
         if (message.type === 'odl_designer/subscribe_displays') {
           subscribers.push(cb)
@@ -98,12 +104,15 @@ describe('odl-designer-panel', () => {
   it('mounts with the companion’s displays, HA states, theme, demo and read-only assets', async () => {
     const hass = fakeHass(async () => DISPLAYS)
     await connect(hass)
-    expect(hass.connection.subscribeMessage).toHaveBeenCalledWith(expect.any(Function), {
-      type: 'odl_designer/subscribe_displays',
-    })
+    expect(hass.connection.subscribeMessage).toHaveBeenCalledWith(
+      expect.any(Function),
+      { type: 'odl_designer/subscribe_displays' },
+      { resubscribe: false },
+    )
     const options = mounted.options!
     expect(options.targets).toEqual([{ id: 'dev1', label: 'Kitchen', display: SPEC }])
     expect(options.states).toMatchObject({ 'sun.sun': { state: 'above_horizon', name: 'Sun' } })
+    expect(options.title).toBe('Visual Designer')
     expect(options.theme).toBe('dark')
     expect(options.demo?.payload).toContain('type:')
     expect(options.hostOwnsAssets).toMatchObject({ hint: expect.stringContaining('/local/') })
@@ -216,6 +225,65 @@ describe('odl-designer-panel', () => {
     expect(panel.shadowRoot!.querySelector<HTMLElement>('.error')!.hidden).toBe(true)
     hass.emitDisplays({ displays: [], www_dir: '/config/www', error: "OpenDisplay entry 'X' has no data" })
     expect(panel.shadowRoot!.querySelector<HTMLElement>('.error')!.textContent).toContain("entry 'X' has no data")
+  })
+
+  it('names a display that is not offered, and one with an open repair, and clears it again', async () => {
+    const hass = fakeHass(async () => DISPLAYS)
+    const panel = await connect(hass)
+    const notice = panel.shadowRoot!.querySelector<HTMLElement>('.notice')!
+    expect(notice.hidden).toBe(true)
+    hass.emitDisplays({
+      ...DISPLAYS,
+      notes: [
+        { label: 'Hall', offered: false, reason: 'OpenDisplay is waiting for the display to answer' },
+        { label: 'Kitchen', offered: true, reason: 'OpenDisplay has a repair open for it' },
+      ],
+    })
+    expect(notice.hidden).toBe(false)
+    expect(notice.textContent).toContain('Hall is not offered here now: OpenDisplay is waiting for the display to answer.')
+    expect(notice.textContent).toContain('Kitchen: OpenDisplay has a repair open for it.')
+    hass.emitDisplays({ ...DISPLAYS, notes: [] })
+    expect(notice.hidden).toBe(true)
+  })
+
+  it('subscribes again itself when Home Assistant’s connection comes back, and applies the new list', async () => {
+    const hass = fakeHass(async () => DISPLAYS)
+    await connect(hass)
+    const before = hass.subscribers.at(-1)!
+    hass.reconnect()
+    await vi.waitFor(() => expect(hass.connection.subscribeMessage).toHaveBeenCalledTimes(2))
+    const hall = { displays: [{ id: 'dev2', label: 'Hall', display: SPEC }], www_dir: '/config/www', error: null }
+    hass.emitDisplays(hall)
+    expect(targetIds(mounted.handle!.setTargets.mock.calls.at(-1)![0])).toEqual(['dev2'])
+    // What the lost connection still delivers must not land.
+    before(DISPLAYS)
+    expect(targetIds(mounted.handle!.setTargets.mock.calls.at(-1)![0])).toEqual(['dev2'])
+  })
+
+  it('shows a refusal after a reconnect and subscribes again once the companion is loaded', async () => {
+    let refuse = false
+    const hass = fakeHass(async () => {
+      if (refuse) throw { code: 'unknown_command', message: 'Unknown command.' }
+      return DISPLAYS
+    })
+    const panel = await connect(hass)
+    const banner = panel.shadowRoot!.querySelector<HTMLElement>('.error')!
+    refuse = true
+    hass.reconnect() // Home Assistant restarted: the companion is not set up yet
+    await vi.waitFor(() => expect(banner.textContent).toContain('Unknown command'))
+    refuse = false
+    panel.hass = { ...hass, config: { components: ['opendisplay', 'odl_designer'] } }
+    await vi.waitFor(() => expect(hass.connection.subscribeMessage).toHaveBeenCalledTimes(3))
+    await vi.waitFor(() => expect(banner.hidden).toBe(true))
+    expect(targetIds(mounted.handle!.setTargets.mock.calls.at(-1)![0])).toEqual(['dev1'])
+  })
+
+  it('stops listening to the connection when disconnected', async () => {
+    const hass = fakeHass(async () => DISPLAYS)
+    const panel = await connect(hass)
+    expect(hass.readyListeners.size).toBe(1)
+    panel.remove()
+    expect(hass.readyListeners.size).toBe(0)
   })
 
   it('never mounts from a previous connection’s displays, and mounts with the newest ones', async () => {

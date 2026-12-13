@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -14,7 +14,9 @@ import { join } from 'node:path'
  * (custom_components/odl_designer/stock.py). The full procedure is in
  * docs/ha-companion.md ("Following stock releases"); `--check-latest`
  * (npm run ha:stock:latest) fails while the pin is not upstream's latest
- * release, which is what the Marketplace installs.
+ * release, which is what the Marketplace installs. `--test-latest`
+ * (npm run test:ha:latest) runs the Home Assistant tests against upstream's
+ * latest release without moving the pin.
  */
 
 export interface StockRelease {
@@ -117,10 +119,85 @@ function withoutTagPrefix(tag: string): string {
 
 /** The version of upstream's latest release: the one a new user installs. */
 export async function latestStockVersion(resolve: ResolveUrl = resolveUrl): Promise<string> {
+  return (await latestStockRelease(resolve)).version
+}
+
+/** Upstream's latest release: its version, and the tag its download URL carries. */
+export async function latestStockRelease(
+  resolve: ResolveUrl = resolveUrl,
+): Promise<{ version: string; url: string }> {
   const resolved = await resolve(STOCK_LATEST_URL)
-  const version = /\/releases\/tag\/([^/?#]+)$/.exec(resolved)?.[1]
-  if (!version) throw new Error(`${STOCK_LATEST_URL} led to ${resolved}, which names no release`)
-  return withoutTagPrefix(version)
+  const tag = /\/releases\/tag\/([^/?#]+)$/.exec(resolved)?.[1]
+  if (!tag) throw new Error(`${STOCK_LATEST_URL} led to ${resolved}, which names no release`)
+  return {
+    version: withoutTagPrefix(tag),
+    url: `https://github.com/OpenDisplay/Home_Assistant_Integration/releases/download/${tag}/opendisplay.zip`,
+  }
+}
+
+/**
+ * Fetch and extract upstream's latest release next to the pinned one.
+ * Nothing vouches for an unpinned release but the download itself: the sha256
+ * recorded beside the extraction is the one just computed, and is printed so
+ * a later pin can be compared with it.
+ */
+export async function ensureLatestStockIntegration(
+  cacheDir: string,
+  resolve: ResolveUrl = resolveUrl,
+  fetchImpl: FetchBytes = fetchBytes,
+): Promise<StockRelease & { root: string }> {
+  const latest = await latestStockRelease(resolve)
+  const bytes = await fetchImpl(latest.url)
+  const release = { ...latest, sha256: sha256Hex(bytes) }
+  const root = await ensureStockIntegration(cacheDir, release, async () => bytes)
+  return { ...release, root }
+}
+
+/** Runs the Home Assistant tests against the stock release `version`; returns their exit code. */
+export type RunHaTests = (version: string) => number
+
+/** The environment variable ha/tests/conftest.py reads the stock version from, instead of the pin. */
+export const STOCK_VERSION_ENV = 'HA_STOCK_VERSION'
+
+function runHaTests(version: string): number {
+  const result = spawnSync('uv', ['run', '--directory', 'ha', '--locked', '--group', 'dev', 'pytest'], {
+    stdio: 'inherit',
+    env: { ...process.env, [STOCK_VERSION_ENV]: version },
+  })
+  if (result.error) throw result.error
+  return result.status ?? 1
+}
+
+/**
+ * `--test-latest`: does the companion pass its Home Assistant tests beside
+ * upstream's latest release? While the pin is the latest release there is
+ * nothing to run: every pull request already tests it.
+ */
+export async function testLatest(
+  cacheDir: string = STOCK_CACHE_DIR,
+  pinned: StockRelease = STOCK_RELEASE,
+  resolve: ResolveUrl = resolveUrl,
+  fetchImpl: FetchBytes = fetchBytes,
+  run: RunHaTests = runHaTests,
+  report: Pick<Console, 'log' | 'error'> = console,
+): Promise<number> {
+  const { version } = await latestStockRelease(resolve)
+  if (version === withoutTagPrefix(pinned.version)) {
+    report.log(`Stock OpenDisplay ${version} is the pinned release: the pull request tests already cover it`)
+    return 0
+  }
+  const latest = await ensureLatestStockIntegration(cacheDir, resolve, fetchImpl)
+  report.log(`Testing beside stock OpenDisplay ${latest.version} (unpinned, sha256 ${latest.sha256}) at ${latest.root}`)
+  const status = run(latest.version)
+  if (status === 0) {
+    report.log(`The companion passes its Home Assistant tests beside stock OpenDisplay ${latest.version}`)
+  } else {
+    report.error(
+      `The companion FAILS its Home Assistant tests beside stock OpenDisplay ${latest.version}, ` +
+        `which new users install; the pin is ${pinned.version} (docs/ha-companion.md, "Following stock releases")`,
+    )
+  }
+  return status
 }
 
 /** What to do about a pin that is not upstream's latest release, or null when it is. */
@@ -153,6 +230,8 @@ export async function checkLatest(
 
 if (import.meta.main && process.argv.includes('--check-latest')) {
   process.exitCode = await checkLatest()
+} else if (import.meta.main && process.argv.includes('--test-latest')) {
+  process.exitCode = await testLatest()
 } else if (import.meta.main) {
   const root = await ensureStockIntegration(STOCK_CACHE_DIR)
   console.log(`Stock OpenDisplay ${STOCK_RELEASE.version} ready at ${root}`)

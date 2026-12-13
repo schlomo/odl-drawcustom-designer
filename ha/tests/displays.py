@@ -32,6 +32,8 @@ class Panel:
     height: int
     color_scheme: ColorScheme
     rotation: int = 0
+    # py-opendisplay's panel id; 0 is no panel its drive data is known for.
+    panel_ic_type: int = 0
 
 
 MONO = Panel("Small Mono", 200, 200, ColorScheme.MONO)
@@ -82,7 +84,7 @@ def device_config(panel: Panel) -> GlobalConfig:
             DisplayConfig(
                 instance_number=0,
                 display_technology=0,
-                panel_ic_type=0,
+                panel_ic_type=panel.panel_ic_type,
                 pixel_width=panel.width,
                 pixel_height=panel.height,
                 active_width_mm=0,
