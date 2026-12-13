@@ -256,9 +256,11 @@ describe('odl-designer-panel', () => {
     expect(panel.shadowRoot!.textContent).not.toContain('waiting for the display')
   })
 
-  it('does not send to a display that is unavailable, and sends again once it is back', async () => {
+  it('refuses to send to a display that is unavailable and says so, and sends again once it is back', async () => {
     const hass = fakeHass(async () => DISPLAYS)
-    await connect(hass)
+    const panel = await connect(hass)
+    const notified: string[] = []
+    panel.addEventListener('hass-notification', (event) => notified.push((event as CustomEvent).detail.message))
     const action = (id: string) =>
       mounted.handle!.setActions.mock.lastCall?.[0].find((a: { id: string }) => a.id === id)
     mounted.options!.onTargetSelected!('dev1')
@@ -266,14 +268,53 @@ describe('odl-designer-panel', () => {
 
     hass.emitDisplays({
       ...DISPLAYS,
-      displays: [{ id: 'dev1', label: 'Kitchen', display: SPEC, unavailable: 'It is disabled in Home Assistant.' }],
+      displays: [{ id: 'dev1', label: 'Kitchen', display: SPEC, unavailable: 'OpenDisplay has a repair open for it.' }],
     })
     expect(action('send').disabledReason).toBe('This display is not available now')
-    await mounted.options!.onAction!('send', PAYLOAD, CONTEXT)
-    await vi.waitFor(() => expect(hass.callService).not.toHaveBeenCalled())
+    // A send that is already on its way (the button was enabled when it was pressed).
+    mounted.options!.onAction!('send', PAYLOAD, CONTEXT)
+    await vi.waitFor(() => expect(notified).toHaveLength(1))
+    expect(notified).toEqual(['Send failed: This display is not available now'])
+    expect(hass.callService).not.toHaveBeenCalled()
 
     hass.emitDisplays(DISPLAYS)
     expect(action('send').disabledReason).toBeUndefined()
+    mounted.options!.onAction!('send', PAYLOAD, CONTEXT)
+    await vi.waitFor(() => expect(hass.callService).toHaveBeenCalledTimes(1))
+  })
+
+  it('asks for no preview of a display OpenDisplay has not set up, and points at the picker without the reason', async () => {
+    const hass = fakeHass(async () => ({
+      ...DISPLAYS,
+      displays: [
+        {
+          id: 'dev1',
+          label: 'Kitchen',
+          display: SPEC,
+          unavailable: 'OpenDisplay is waiting for the display to answer.',
+          set_up: false,
+        },
+      ],
+    }))
+    await connect(hass)
+    const preview = mounted.options!.renderPreview!(PAYLOAD, CONTEXT)
+    await expect(preview).rejects.toThrow(/^No display preview while this display is unavailable$/)
+    expect(hass.fetchWithAuth).not.toHaveBeenCalled()
+
+    hass.emitDisplays(DISPLAYS)
+    await expect(mounted.options!.renderPreview!(PAYLOAD, CONTEXT)).resolves.toBeInstanceOf(Blob)
+  })
+
+  it('still previews a display that is unavailable only for an open repair', async () => {
+    const hass = fakeHass(async () => ({
+      ...DISPLAYS,
+      displays: [{ id: 'dev1', label: 'Kitchen', display: SPEC, unavailable: 'OpenDisplay has a repair open for it.' }],
+    }))
+    await connect(hass)
+    await expect(mounted.options!.renderPreview!(PAYLOAD, CONTEXT)).resolves.toBeInstanceOf(Blob)
+    const [url, init] = hass.fetchWithAuth.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe(RENDER_URL)
+    expect(JSON.parse(String(init.body))).toMatchObject({ device_id: 'dev1' })
   })
 
   it('opens the selected display’s device page in a new tab, on this Home Assistant’s own origin', async () => {

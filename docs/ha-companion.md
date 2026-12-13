@@ -158,8 +158,8 @@ as under "Updates") and restart.
 
 ## Using it
 
-- **Display** picker: lists every OpenDisplay display Home Assistant knows,
-  and follows changes live: a display added, reconfigured or removed while
+- **Display** picker: lists every OpenDisplay display Home Assistant knows
+  (not the ones you disabled in Home Assistant), and follows changes live: a display added, reconfigured or removed while
   the panel is open appears, updates or disappears without a reload. A
   display OpenDisplay cannot send to right now stays in the list, marked
   **(unavailable)**. Pick it (or keep it picked) and the box under the
@@ -168,15 +168,21 @@ as under "Updates") and restart.
   repair and while a battery display sleeps; it is available here as soon as
   OpenDisplay has set it up." That box is the one place for this: there is
   no separate banner. The design keeps the display's size and colours
-  meanwhile, **Send to display** is disabled, and the mark and the box go
+  meanwhile, as OpenDisplay last read them (they may change once the display
+  is set up again, for example after a firmware update that changes its
+  configuration). **Send to display** is disabled, and the mark and the box go
   away by themselves once OpenDisplay reaches the display again (Home
   Assistant retries on a timer, or as soon as Bluetooth hears it). The same
   goes for a display with one of the two repairs open for which OpenDisplay
   refuses to send (a firmware 3 display that cannot draw its panel yet, or a
   display that lost its settings): finish it under **Settings → Repairs**.
   A display that is being set up is marked for that moment as well, so the
-  mark can appear briefly whenever OpenDisplay reloads a display. Display
-  preview is not available for a display OpenDisplay has not set up.
+  mark can appear briefly whenever OpenDisplay reloads a display. There is
+  no display preview of a display OpenDisplay has not set up: the preview
+  area says "No display preview while this display is unavailable" (the
+  reason stays in the box under the picker) and shows the preview again
+  with your next edit once the display is back. A display with an open
+  repair keeps its preview.
   Until the first list arrives the panel says it is waiting for it; a
   display that cannot be listed at all (for example an unknown colour
   scheme, or no device in Home Assistant) is left out and named in a visible
@@ -265,9 +271,11 @@ Stock has no public API for "which displays exist and what can they show".
 The companion reads the device description that stock itself caches in each
 of its config entries, parsed with the same library stock uses: the config
 bytes in `cached_state` → `config_tlv` (stock 4.0.1 and later), or the
-config JSON in `cached_state` → `config` (stock 4.0.0). Only config entries
-that are **loaded** are offered, because OpenDisplay sends to no other; the
-others are named in the panel with the reason.
+config JSON in `cached_state` → `config` (stock 4.0.0). OpenDisplay
+sends only to a config entry that is **loaded**. A display whose entry is
+not loaded (waiting for the display, being set up, failed) is listed all the
+same, marked unavailable, with its size and colours as OpenDisplay last read
+them; an entry you disabled, or a discovery you ignored, is not listed.
 
 ### What the tests cannot see
 

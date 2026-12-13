@@ -518,7 +518,7 @@ the display leaving and returning in the tests, on the old code as well.
 1. `async_list_displays` walks **every** stock entry
    (`stock.entries`). An entry stock has not set up is not offered (stock's
    `drawcustom` refuses it) but is returned in `notes` with the reason
-   (`stock.not_offered_reason`: waiting for the display, being set up,
+   (`stock.not_set_up_reason`: waiting for the display, being set up,
    disabled, failed). An offered display is named too while one of the two
    repair issues exists for which stock's send refuses (`needs_migration_…`,
    `settings_lost_…`; `services.py` asks for exactly these by id, also when
@@ -540,6 +540,9 @@ the display leaving and returning in the tests, on the old code as well.
    not LOADED has no runtime data at all, so reading it would not have
    offered the display either, and offering from the cache alone would offer
    a display the send refuses. One piece of private state stays one.
+   *(Partly superseded by "one place for a display's reason" below: a display
+   that is not set up is now listed from the cache, marked unavailable, and
+   the panel refuses to send to it. The cache stays the one source.)*
 3. **The panel owns its resubscription.** It subscribes with
    `resubscribe: false` and subscribes again itself on the connection's
    `ready` event. The library's own resubscription drops a refused one
@@ -646,21 +649,31 @@ Display select.
 
 1. **Every stock display the companion can describe is a target**, set up or
    not. One stock cannot send to now carries the reason as `unavailable`
-   (`stock.not_offered_reason`, or the blocking-repair reason for a set-up
+   (`stock.not_set_up_reason`, or the blocking-repair reason for a set-up
    display); the panel passes it on as `HostTarget.unavailable` (ADR-018,
    same-day amendment). The designer marks it in the picker and shows the
    reason in its one box when it is the selected display. The `notes` field
    and the panel's notice banner for it are gone; the panel's notice only
-   says that the first list has not arrived yet.
+   says that the first list has not arrived yet. **An entry the user
+   disabled is not listed** (maintainer decision 2026-12-14): it was taken
+   out of use on purpose, and listing it would turn a lone working display
+   into a choice and stop its auto-adoption (ADR-018). An ignored discovery
+   stays skipped. Entries that are merely not set up (setup retry, in
+   progress, failed) stay listed as unavailable.
 2. **A display that is not set up is described from stock's cache**, like any
    other (`stock.display_config` reads the config entry's data, which
    outlives an unload), so it keeps its size and palette in the designer
    while it is away, and the user's selection never goes stale over a
    firmware update. Its device is the one with the entry's Bluetooth
-   address; for an entry that is not set up, the entry's only device counts
-   too. Its `id` is therefore the same device id before, during and after.
+   address, set up or not (`stock.device_for_entry`, the one place that maps
+   entry to device), so its `id` is the same device id before, during and
+   after. No other device of the entry stands in for it (decision
+   2026-12-14: an "only device counts" fallback would change the id exactly
+   where it applies). **Size and colours of an unavailable display are as
+   OpenDisplay last read them** and may change once it is set up again, for
+   example after a firmware update that changes the display's configuration.
 3. **What cannot be a target is named in `error`**: no readable config, or no
-   identifiable device (none, or several without the address). This is the
+   device with the entry's Bluetooth address, set up or not. This is the
    panel's error banner, as it already was for a set-up display that cannot
    be described; for an entry that is also not set up, the text carries that
    reason as well. It is the one per-display text left outside the designer,
@@ -668,11 +681,18 @@ Display select.
 4. **Sending stays refused by the panel**: Send is disabled ("This display is
    not available now") for an unavailable display and the handler refuses it
    too; stock would refuse anyway. Copy action YAML stays enabled — the
-   action is valid for when the display is back. Display preview of a display
-   stock has not set up is refused by the render endpoint
-   (`stock.entry_for_device` accepts loaded entries only, as `drawcustom`
-   does); a display with an open repair previews as before.
-5. **The contract in its new form** (`test_stock_contract.py`): every stock
+   action is valid for when the display is back.
+5. **The display preview follows the same rule** (decision 2026-12-14): for a
+   display stock has not set up (`set_up: false` on its entry in the event),
+   the panel asks the server for nothing and the preview area says "No
+   display preview while this display is unavailable". It does not restate
+   the reason, which is beside the picker. A display that is unavailable only
+   for an open repair keeps its real preview. The render endpoint still
+   accepts loaded entries only (`stock.entry_for_device`, as `drawcustom`
+   does) for a request that races a change; what it answers then names the
+   display, never a raw device id.
+6. **The contract in its new form** (`test_stock_contract.py`): every stock
    display is listed; every display stock's dry run fails for says why; a
    target without `unavailable` is one stock draws on, and for it the preview
-   is stock's frame.
+   is stock's frame; a display stock draws on is unavailable for the open
+   repair only, never for another reason.

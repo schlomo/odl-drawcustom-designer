@@ -96,12 +96,29 @@ async def test_invalid_requests_are_refused(
 async def test_unknown_device_is_not_found(
     hass: HomeAssistant, hass_client: ClientSessionGenerator
 ) -> None:
-    """A device id that is not a loaded stock display is 404."""
+    """A device id that is not a loaded stock display is 404, in words a user can read."""
     status, answer = await render(
         await hass_client(), {"device_id": "nope", "payload": []}
     )
     assert status == 404
-    assert "nope" in answer["message"]
+    assert answer["message"]
+    assert "nope" not in answer["message"]
+
+
+async def test_a_display_that_is_not_set_up_is_not_found_without_naming_its_device_id(
+    hass: HomeAssistant,
+    add_stock_display: AddStockDisplay,
+    hass_client: ClientSessionGenerator,
+) -> None:
+    """The panel shows this message as it is: a raw device id tells a user nothing."""
+    display = await add_stock_display(MONO)
+    assert await hass.config_entries.async_unload(display.entry.entry_id)
+    status, answer = await render(
+        await hass_client(), {"device_id": display.device_id, "payload": []}
+    )
+    assert status == 404
+    assert "OpenDisplay" in answer["message"]
+    assert display.device_id not in answer["message"]
 
 
 async def test_preview_never_touches_the_stock_image_entity(

@@ -48,6 +48,7 @@ from pytest_homeassistant.typing import (
 )
 
 from custom_components.odl_designer import stock
+from custom_components.odl_designer.websocket import OPEN_REPAIR_REASON
 
 from .displays import Panel, device_config as sleeping_device_config
 from .render_client import CORNER, TEXT, assert_same_image, render
@@ -195,13 +196,12 @@ async def _next_with(client: MockHAClientWebSocket, labels: list[str]) -> dict:
             setting_up = any(
                 "setting it up" in reason for reason in _unavailable(event).values()
             )
-            listed = [
+            set_up = [
                 target["label"]
                 for target in event["displays"]
-                if "Settings > Repairs"
-                in target.get("unavailable", "Settings > Repairs")
+                if target.get("set_up", True)
             ]
-            if listed == labels and not setting_up:
+            if set_up == labels and not setting_up:
                 return event
 
 
@@ -266,6 +266,10 @@ async def _assert_contract(
             )
             continue
         drawable.add(device.id)
+        assert unavailable.get(device.name) in (None, OPEN_REPAIR_REASON), (
+            f"stock can draw on {device.name}, yet it is listed as unavailable"
+        )
+        assert targets[device.id].get("set_up", True)
         stock_config = entry.runtime_data.device_config
         spec = targets[device.id]["display"]
         assert spec["colorScheme"] == stock_config.displays[0].color_scheme
@@ -338,7 +342,7 @@ async def test_a_display_stays_a_target_from_firmware_2_through_the_repair(
     assert _has_mode_select(hass, entry) is (panel is not BWR_WITHOUT_MODES)
 
 
-async def test_a_display_that_does_not_answer_after_its_repair_is_named_not_dropped(
+async def test_a_display_that_does_not_answer_after_its_repair_is_listed_as_unavailable(
     hass: HomeAssistant,
     hass_client: ClientSessionGenerator,
     hass_ws_client: WebSocketGenerator,
@@ -390,7 +394,7 @@ async def test_a_display_that_does_not_answer_after_its_repair_is_named_not_drop
     assert told == back
 
 
-async def test_a_display_gone_after_its_firmware_update_is_named_until_it_is_heard_again(
+async def test_a_display_gone_after_its_firmware_update_is_unavailable_until_it_is_heard_again(
     hass: HomeAssistant,
     hass_client: ClientSessionGenerator,
     hass_ws_client: WebSocketGenerator,
@@ -421,7 +425,7 @@ async def test_a_display_gone_after_its_firmware_update_is_named_until_it_is_hea
     assert list(_unavailable(event)) == ["Updating"]
     assert told == event
     # What stock cached is still the firmware 2 config: readable, but stock
-    # sends nothing to an entry it has not set up, so it is not offered.
+    # sends nothing to an entry it has not set up, so it is unavailable.
     assert stock.display_config(entry).displays[0].pixel_width == 200
 
     display.answers = True

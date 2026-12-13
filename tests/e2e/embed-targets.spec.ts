@@ -362,7 +362,16 @@ test('an unavailable target stays selected, marked, with the host’s reason in 
   expect(await paperSize(page)).toBe('296×128')
   await expect(page.getByTestId('target-log')).toHaveText('Selected display: display.kitchen')
 
+  // The host refuses to send to the unavailable display, and only to it.
+  const send = page.getByRole('button', { name: 'Send to display' })
+  await expect(send).toBeDisabled()
+  await picker(page).selectOption({ label: 'Virtual display' })
+  await expect(send).toBeEnabled()
+  await picker(page).selectOption({ label: 'Kitchen tag (296×128 BWR) (unavailable)' })
+  await expect(send).toBeDisabled()
+
   await page.getByRole('button', { name: 'Simulate display online' }).click()
+  await expect(send).toBeEnabled()
   await expect.poll(() => selectedDisplay(page)).toBe('Kitchen tag (296×128 BWR)')
   await expect(boxes).toHaveCount(0)
 })

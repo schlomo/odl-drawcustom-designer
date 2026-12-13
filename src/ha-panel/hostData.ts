@@ -39,6 +39,8 @@ export interface DisplaysResult {
     display: HostDisplaySpec
     /** Why OpenDisplay cannot send to this display now; absent when it can. */
     unavailable?: string | null
+    /** False while OpenDisplay has not set this display up: there is no preview of it then. */
+    set_up?: boolean
   }[]
   www_dir: string
   /** What is wrong beyond a single listed display: the list, or a display that cannot be listed. */

@@ -78,6 +78,8 @@ export function parsePayload(text: string): unknown[] {
 
 const SEND_ACTION = 'send'
 const UNAVAILABLE_SEND_REASON = 'This display is not available now'
+/** The reason is beside the display picker, and only there. */
+const NO_PREVIEW_WHILE_UNAVAILABLE = 'No display preview while this display is unavailable'
 const COPY_ACTION = 'copy-action'
 const HOST_DATA_DEBOUNCE_MS = 250
 const HOST_DATA_MAX_WAIT_MS = 1000
@@ -104,6 +106,8 @@ export class OdlDesignerPanel extends HTMLElement {
   // The displays OpenDisplay cannot send to now. Why is the designer's to
   // show, beside its display picker; here it only stops the send.
   private unavailable = new Set<string>()
+  /** OpenDisplay has not set these up: the companion renders no preview of them. */
+  private notSetUp = new Set<string>()
   private wwwDir: string | null = null
   private selectedTargetId: string | null = null
   private yamlValid = true
@@ -185,6 +189,7 @@ export class OdlDesignerPanel extends HTMLElement {
     this.refusedUnder = null
     this.displays = null
     this.unavailable = new Set()
+    this.notSetUp = new Set()
     this.selectedTargetId = null
     this.yamlValid = true
     this.yamlErrorSummary = undefined
@@ -304,6 +309,7 @@ export class OdlDesignerPanel extends HTMLElement {
     this.wwwDir = event.www_dir
     this.displaySpecs = new Map(event.displays.map((d) => [d.id, d.display]))
     this.unavailable = new Set(event.displays.filter((d) => d.unavailable).map((d) => d.id))
+    this.notSetUp = new Set(event.displays.filter((d) => d.set_up === false).map((d) => d.id))
     // The wait for the first list is over.
     this.showBanner('.notice', null)
     this.showError(event.error ? `${PANEL_TITLE} cannot read the OpenDisplay displays: ${event.error}` : null)
@@ -445,6 +451,7 @@ export class OdlDesignerPanel extends HTMLElement {
   private async renderPreview(payloadYaml: string, context: HostPreviewContext): Promise<Blob> {
     const hass = this._hass
     if (!hass) throw new Error('Home Assistant connection unavailable')
+    if (context.targetId && this.notSetUp.has(context.targetId)) throw new Error(NO_PREVIEW_WHILE_UNAVAILABLE)
     const elements = await this.prerender(parsePayload(payloadYaml), context.variables)
     const body = renderRequestBody(elements, context.targetId ? this.displaySpecs.get(context.targetId) : undefined, context)
     const res = await hass.fetchWithAuth(RENDER_URL, {

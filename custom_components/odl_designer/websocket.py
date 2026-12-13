@@ -48,24 +48,12 @@ OPEN_REPAIR_REASON = (
 )
 
 
+def _sentence(text: str) -> str:
+    return text if text.endswith(".") else f"{text}."
+
+
 def _by_label(item: dict[str, Any]) -> str:
     return item["label"].casefold()
-
-
-def _device(hass: HomeAssistant, entry: ConfigEntry, *, set_up: bool) -> dr.DeviceEntry:
-    """Return the device that is the display of `entry`.
-
-    For an entry stock has not set up, its only device counts as well: it may
-    not carry the Bluetooth connection yet. With several devices or none there
-    is no telling, and the entry cannot be a target.
-    """
-    try:
-        return stock.device_for_entry(hass, entry)
-    except stock.StockLayoutError:
-        devices = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
-        if set_up or len(devices) != 1:
-            raise
-        return devices[0]
 
 
 async def async_list_displays(
@@ -74,20 +62,22 @@ async def async_list_displays(
     """Return the stock displays as designer targets, and the ones that failed.
 
     A display stock cannot send to now is a target like the others, with the
-    reason as `unavailable`. One display that cannot be described never hides
-    the others: it is left out, and its problem is returned keyed by its
-    config entry id.
+    reason as `unavailable`, and `set_up` false when stock has not set it up:
+    there is no preview of it then. One display that cannot be described never
+    hides the others: it is left out, and its problem is returned, as full
+    sentences, keyed by its config entry id.
     """
     targets = []
     problems: dict[str, str] = {}
     for entry in stock.entries(hass):
         reason: str | None = None
         try:
-            reason = stock.not_offered_reason(entry)
+            reason = stock.not_set_up_reason(entry)
             config = stock.display_config(entry)
-            device = _device(hass, entry, set_up=reason is None)
+            device = stock.device_for_entry(hass, entry)
             spec = await async_display_spec(hass, config.displays[0])
-            if reason is None and stock.send_is_blocked_by_repair(hass, entry):
+            set_up = reason is None
+            if set_up and stock.send_is_blocked_by_repair(hass, entry):
                 reason = OPEN_REPAIR_REASON
         except stock.StockLayoutError as err:
             problem = str(err)
@@ -107,9 +97,13 @@ async def async_list_displays(
             }
             if reason is not None:
                 target["unavailable"] = reason
+            if not set_up:
+                target["set_up"] = False
             targets.append(target)
             continue
-        problems[entry.entry_id] = problem if reason is None else f"{problem}. {reason}"
+        problems[entry.entry_id] = " ".join(
+            _sentence(part) for part in (problem, reason) if part
+        )
     return sorted(targets, key=_by_label), problems
 
 
@@ -122,12 +116,14 @@ async def async_displays_message(
     except Exception as err:
         _LOGGER.debug("Cannot list the OpenDisplay displays", exc_info=True)
         displays = []
-        problems = {"": f"cannot list the displays: {type(err).__name__}: {err}"}
+        problems = {
+            "": _sentence(f"cannot list the displays: {type(err).__name__}: {err}")
+        }
     message = {
         "displays": displays,
         # For expanding /local/ in what the panel sends to drawcustom.
         "www_dir": hass.config.path("www"),
-        "error": "; ".join(problems.values()) or None,
+        "error": " ".join(problems.values()) or None,
     }
     return message, problems
 
