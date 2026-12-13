@@ -36,6 +36,8 @@ export type {
   HostStates,
   HostStatusChangeHandler,
   HostTarget,
+  HostTargetDetails,
+  HostTargetDetailsHandler,
   HostTargetSelectedHandler,
   MountHandle,
   MountOptions,

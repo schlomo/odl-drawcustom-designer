@@ -308,3 +308,39 @@ test('the exported PNG is the upright logical canvas (issue #139)', async ({ pag
   const bytes = await readFile(file!)
   expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([480, 800])
 })
+
+test('target details: the host-named button sits left of the lock, reports the click, and the header row never overflows', async ({
+  page,
+}) => {
+  // The demo's kitchen tag declares `details` (ADR-018, amendment 2026-12-13).
+  const details = page.getByRole('button', { name: 'Open display details' })
+  const lock = page.getByRole('button', { name: 'Unlock display config' })
+  await expect(details).toBeVisible()
+  const [detailsBox, lockBox] = [await details.boundingBox(), await lock.boundingBox()]
+  expect(detailsBox!.x + detailsBox!.width).toBeLessThanOrEqual(lockBox!.x)
+  expect(detailsBox!.y).toBe(lockBox!.y)
+
+  await details.click()
+  await expect(page.getByTestId('target-log')).toHaveText('Details requested for: display.kitchen')
+
+  // At the sidebar's narrowest (its resize floor) the heading wraps; neither
+  // button is pushed out of the row, which jsdom cannot see.
+  const row = await details.evaluate(async (button) => {
+    const aside = button.closest('aside') as HTMLElement
+    aside.style.width = '200px'
+    await new Promise((resolve) => requestAnimationFrame(() => resolve(null)))
+    const header = button.closest('section')!.firstElementChild as HTMLElement
+    const edge = aside.getBoundingClientRect().right
+    return {
+      overflows: header.scrollWidth > header.clientWidth,
+      buttonsInside: [...header.querySelectorAll('button')].every(
+        (entry) => entry.getBoundingClientRect().right <= edge,
+      ),
+    }
+  })
+  expect(row).toEqual({ overflows: false, buttonsInside: true })
+
+  // No button on the virtual display, and no space kept for it.
+  await picker(page).selectOption({ label: 'Virtual display' })
+  await expect(details).toHaveCount(0)
+})

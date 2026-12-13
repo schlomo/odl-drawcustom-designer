@@ -32,7 +32,10 @@ import {
   SUBSCRIBE_DISPLAYS,
   errorMessage,
   type HomeAssistant,
-  notesText,
+  OPEN_DEVICE_LABEL,
+  devicePageUrl,
+  type DisplayNote,
+  displayNotes,
   targetsFrom,
   themeOf,
 } from './hostData.ts'
@@ -63,6 +66,8 @@ const CSS = `
 .error[hidden]{display:none}
 .notice{white-space:pre-line;padding:12px 16px;color:var(--secondary-text-color,#57534e);border-bottom:1px solid var(--divider-color,#e7e5e4)}
 .notice[hidden]{display:none}
+.notice button{margin-left:8px;padding:0;border:0;background:transparent;color:var(--primary-color,#03a9f4);font:inherit;text-decoration:underline;cursor:pointer}
+.notice button:focus-visible{outline:2px solid var(--primary-color,#03a9f4)}
 .topbar{display:flex;align-items:center;gap:8px;box-sizing:border-box;height:calc(48px + var(--safe-area-inset-top,env(safe-area-inset-top,0px)));padding:var(--safe-area-inset-top,env(safe-area-inset-top,0px)) 4px 0;flex:0 0 auto;border-bottom:1px solid var(--divider-color,#e7e5e4);background:var(--app-header-background-color,var(--primary-background-color,#fafaf9));color:var(--app-header-text-color,var(--primary-text-color,#1c1917));font-size:20px}
 .topbar[hidden]{display:none}
 .menu{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border:0;border-radius:50%;background:transparent;color:inherit;cursor:pointer}
@@ -218,6 +223,36 @@ export class OdlDesignerPanel extends HTMLElement {
     el.hidden = message === null
   }
 
+  /** One line per noted display, with a way to its device where it has one. */
+  private showNotes(notes: DisplayNote[]): void {
+    const el = this.shadowRoot?.querySelector<HTMLElement>('.notice')
+    if (!el) return
+    el.replaceChildren(
+      ...notes.map(({ label, text, deviceId }) => {
+        const line = document.createElement('div')
+        line.textContent = text
+        if (deviceId !== null) {
+          const button = document.createElement('button')
+          button.type = 'button'
+          button.textContent = OPEN_DEVICE_LABEL
+          button.setAttribute('aria-label', `${OPEN_DEVICE_LABEL}: ${label}`)
+          button.addEventListener('click', () => this.openDevice(deviceId))
+          line.append(button)
+        }
+        return line
+      }),
+    )
+    el.hidden = notes.length === 0
+  }
+
+  /**
+   * In a new tab: the design in the panel stays open and untouched. Called
+   * from inside the user's click, so the browser allows the window.
+   */
+  private openDevice(deviceId: string): void {
+    window.open(devicePageUrl(deviceId), '_blank', 'noopener')
+  }
+
   private notify(message: string): void {
     this.dispatchEvent(new CustomEvent('hass-notification', { detail: { message }, bubbles: true, composed: true }))
   }
@@ -290,7 +325,7 @@ export class OdlDesignerPanel extends HTMLElement {
     this.displays = event
     this.wwwDir = event.www_dir
     this.displaySpecs = new Map(event.displays.map((d) => [d.id, d.display]))
-    this.showBanner('.notice', notesText(event))
+    this.showNotes(displayNotes(event))
     this.showError(event.error ? `${PANEL_TITLE} cannot read the OpenDisplay displays: ${event.error}` : null)
     if (this.handle) {
       this.handle.setTargets(targetsFrom(event))
@@ -350,6 +385,7 @@ export class OdlDesignerPanel extends HTMLElement {
           this.selectedTargetId = targetId
           this.pushActions()
         },
+        onTargetDetails: (targetId) => this.openDevice(targetId),
         actions: this.actions(),
         onAction: (id, payload, context) => {
           if (id === SEND_ACTION) void this.send(payload, context)

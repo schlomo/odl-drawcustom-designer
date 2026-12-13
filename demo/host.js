@@ -130,10 +130,15 @@ const DISPLAY_SPEC_152X152_BW = {
   colorScheme: 0x00,
 }
 
+// Target details (ADR-018): this host has more to show about the kitchen tag,
+// so the designer paints one icon button left of the display-config lock while
+// the design is pinned to it — named by the label below — and reports the click
+// through `onTargetDetails`. The other displays declare none and get no button.
 const KITCHEN_TARGET = {
   id: 'display.kitchen',
   label: 'Kitchen tag (296×128 BWR)',
   display: DISPLAY_SPEC_296X128_BWR,
+  details: { label: 'Open display details' },
 }
 
 // The displays this host discovers one at a time — the "Add a display"
@@ -357,6 +362,11 @@ const handle = mount(document.getElementById('designer'), {
       targetId === null
         ? 'Virtual display — no target selected'
         : `Selected display: ${targetId}`
+  },
+  // The host navigates: a real one opens its own page for this target (its
+  // router, a new tab, a dialog). This one only shows that it was asked.
+  onTargetDetails(targetId) {
+    targetLog.textContent = `Details requested for: ${targetId}`
   },
   // Preview provider (issue #109, ADR-018): the host renders the payload
   // itself and the designer shows that image instead of its own preview.

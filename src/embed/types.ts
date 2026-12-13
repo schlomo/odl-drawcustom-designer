@@ -271,7 +271,40 @@ export interface HostTarget {
    * host declared, that is what the designer resolved it to.
    */
   display: HostDisplaySpec
+  /**
+   * Declares that the host has more to show about this target
+   * ({@link HostTargetDetails}). While the design is pinned to it, the
+   * display-config header offers one icon button that reports the target's id
+   * through {@link MountOptions.onTargetDetails}. Absent: no button. A target
+   * that declares it needs that handler, or the push is rejected.
+   */
+  details?: HostTargetDetails
 }
+
+/**
+ * A target's link to whatever the host can show about it (ADR-018 targets
+ * seam). The designer knows neither what that is nor where it opens: it
+ * paints the control and reports the click; the host navigates.
+ */
+export interface HostTargetDetails {
+  /**
+   * The control's accessible name and tooltip, shown as-is (surrounding
+   * whitespace trimmed). The host's words: the designer has none of its own
+   * for what a target is on the host's side.
+   */
+  label: string
+}
+
+/**
+ * Called when the user asks for the details of the target the design is
+ * pinned to — always an id from the host's current `targets` list whose entry
+ * declares {@link HostTarget.details}. The host decides what happens: its own
+ * navigation, a new browser tab, a dialog. Runs inside the user's click, so a
+ * handler may open a window.
+ *
+ * A stable closure fixed at mount: ADR-018 pushes data, never functions.
+ */
+export type HostTargetDetailsHandler = (targetId: string) => void
 
 /**
  * Called when the effective display target changes (issue #106).
@@ -616,6 +649,13 @@ export interface MountOptions {
    * `disabledReason: 'No display selected'`, say — want this.
    */
   onTargetSelected?: HostTargetSelectedHandler
+  /**
+   * Called when the user activates the details control of the selected target
+   * ({@link HostTarget.details}). Required alongside any target that declares
+   * `details`, at mount time or through a later `setTargets()` — it is fixed
+   * here, so a control registered without it could never do anything.
+   */
+  onTargetDetails?: HostTargetDetailsHandler
   /**
    * Host-side render of the current payload (issue #109). Supplying one is
    * what makes the designer offer its **Display preview** toggle at all — no

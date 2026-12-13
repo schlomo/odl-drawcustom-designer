@@ -41,21 +41,47 @@ export interface DisplaysResult {
    * set up (`offered: false`, so it is not in `displays`), or one that is
    * offered while OpenDisplay has a repair open for it.
    */
-  notes?: { label: string; offered: boolean; reason: string }[]
+  notes?: { label: string; offered: boolean; reason: string; device_id?: string | null }[]
 }
 
-/** The notes as the panel shows them, one line per display; `null` for none. */
-export function notesText(result: DisplaysResult): string | null {
-  const lines = (result.notes ?? []).map(({ label, offered, reason }) =>
-    offered ? `${label}: ${reason}.` : `${label} is not offered here now: ${reason}.`,
-  )
-  return lines.length ? lines.join('\n') : null
+export interface DisplayNote {
+  /** The display's name, for telling the notes' controls apart. */
+  label: string
+  text: string
+  /** The display's Home Assistant device, when it has one. */
+  deviceId: string | null
+}
+
+/** The notes as the panel shows them, one line per display. */
+export function displayNotes(result: DisplaysResult): DisplayNote[] {
+  return (result.notes ?? []).map(({ label, offered, reason, device_id }) => ({
+    label,
+    text: offered ? `${label}: ${reason}.` : `${label} is not offered here now: ${reason}.`,
+    deviceId: device_id || null,
+  }))
 }
 
 export const SUBSCRIBE_DISPLAYS = 'odl_designer/subscribe_displays'
 
+export const OPEN_DEVICE_LABEL = 'Open device'
+
+/** A display's id is its Home Assistant device id, so every display has a device page. */
 export function targetsFrom(result: DisplaysResult): HostTarget[] {
-  return result.displays.map(({ id, label, display }) => ({ id, label, display }))
+  return result.displays.map(({ id, label, display }) => ({
+    id,
+    label,
+    display,
+    details: { label: OPEN_DEVICE_LABEL },
+  }))
+}
+
+/**
+ * A device's page in Home Assistant's own frontend, absolute on the origin
+ * this page was loaded from: whatever address reaches the panel (a LAN host,
+ * a reverse proxy) reaches the device page too.
+ */
+export function devicePageUrl(deviceId: string, base: string = document.baseURI): string {
+  return new URL(`/config/devices/device/${encodeURIComponent(deviceId)}`, base).href
 }
 
 /** Host state catalog; `friendly_name` becomes the display name. */

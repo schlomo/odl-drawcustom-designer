@@ -129,6 +129,30 @@ panel frontend. Setting up from the bare source fails with "… has no
 assembled panel". (`npm run build:ha` also writes `dist-ha/odl_designer.zip`,
 the same zip a release attaches, versioned `0.0.0` for a local build.)
 
+### Testing a pull request
+
+Every pull request builds the integration and keeps the zip for 14 days, so a
+change can be tried on a real Home Assistant before it is merged. **It is
+unmerged code that nobody has reviewed yet, and it runs inside your Home
+Assistant: only install a pull request whose author and changes you trust.**
+
+1. On the pull request, open **Checks**, pick the **GitHub Pages** workflow
+   run and download the artifact `odl_designer-pr-<number>` from its summary
+   page. That needs a GitHub login, and the artifact is gone once it expired.
+2. GitHub wraps the artifact in a zip of its own: unpack the download, then
+   unzip the `odl_designer.zip` inside it into
+   `<config>/custom_components/odl_designer/`, replacing what is there (the
+   integration's files sit at the zip's root, `manifest.json` among them).
+3. Restart Home Assistant, then reload the browser page.
+
+The build's `manifest.json` carries version `0.0.0+pr.<number>`, which is
+what Home Assistant reports for the integration, so it cannot be mistaken
+for a release. The Marketplace does not know a build installed by hand: it
+may keep showing the release it installed, and may offer that release as an
+update. Do not take the update while you are testing. To go back, reinstall
+the released version from the Marketplace (**⋮ → Install another version**,
+as under "Updates") and restart.
+
 ## Using it
 
 - **Display** picker: lists every OpenDisplay display whose config entry is
@@ -151,6 +175,15 @@ the same zip a release attaches, versioned `0.0.0` for a local build.)
   scheme) is left out and named in a visible error, the others stay
   usable. Picking one locks size and colours to that display; rotation stays
   your choice. **Virtual display** is a free canvas.
+- **Open device**: while a display is picked, the button left of the lock in
+  the **Display config** heading opens that display's device page in Home
+  Assistant (battery, firmware, its entities, OpenDisplay's own settings) in
+  a **new browser tab**, so the design stays open as it is. A display named
+  in the notice has the same **Open device** link when Home Assistant has a
+  device for it, which is where a display that is not offered gets fixed.
+  There is no button on the Virtual display. The new tab is Home Assistant
+  on the address you are already using; if you did not choose "Keep me
+  logged in", Home Assistant asks you to log in again there.
 - **Display preview** renders the payload in Home Assistant, the same way
   the send will (dither, palette), and shows it upright, as you designed it.
   For the Virtual display it uses the colour mode you picked (black/white,

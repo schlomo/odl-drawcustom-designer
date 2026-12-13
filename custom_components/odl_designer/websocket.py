@@ -12,6 +12,10 @@ the event's `error`.
 No stock display is ever left out without a word: one that stock has not set
 up (yet) is named in the event's `notes` with the reason, and so is one that
 is offered while stock has a repair open for it.
+
+A display's `id` is the id of its device in Home Assistant's device registry:
+the panel sends to it and opens its device page with it. A note carries the
+same id as `device_id`, or `None` when Home Assistant has no device for it.
 """
 
 from __future__ import annotations
@@ -47,12 +51,20 @@ def _by_label(item: dict[str, Any]) -> str:
     return item["label"].casefold()
 
 
-def _label(hass: HomeAssistant, entry: ConfigEntry) -> str:
-    """Return the name the user knows the display of `entry` by."""
-    for device in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id):
-        if name := device.name_by_user or device.name:
-            return name
-    return entry.title
+def _not_offered_note(
+    hass: HomeAssistant, entry: ConfigEntry, reason: str
+) -> dict[str, Any]:
+    """Return the note for a display stock has not set up, named as the user knows it."""
+    try:
+        device = stock.device_for_entry(hass, entry)
+    except stock.StockLayoutError:
+        device = None
+    return {
+        "label": (device and (device.name_by_user or device.name)) or entry.title,
+        "offered": False,
+        "reason": reason,
+        "device_id": device and device.id,
+    }
 
 
 async def async_list_displays(
@@ -71,9 +83,7 @@ async def async_list_displays(
     for entry in stock.entries(hass):
         try:
             if (reason := stock.not_offered_reason(entry)) is not None:
-                notes.append(
-                    {"label": _label(hass, entry), "offered": False, "reason": reason}
-                )
+                notes.append(_not_offered_note(hass, entry, reason))
                 continue
             config = stock.display_config(entry)
             device = stock.device_for_entry(hass, entry)
@@ -94,7 +104,14 @@ async def async_list_displays(
         label = device.name_by_user or device.name or entry.title
         targets.append({"id": device.id, "label": label, "display": spec})
         if blocked:
-            notes.append({"label": label, "offered": True, "reason": OPEN_REPAIR_NOTE})
+            notes.append(
+                {
+                    "label": label,
+                    "offered": True,
+                    "reason": OPEN_REPAIR_NOTE,
+                    "device_id": device.id,
+                }
+            )
     return sorted(targets, key=_by_label), problems, sorted(notes, key=_by_label)
 
 

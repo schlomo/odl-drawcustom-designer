@@ -295,7 +295,8 @@ library bundle at runtime. Nothing in git is a built artifact:
 - `frontend/build.json` `{token, version}`; `token` = first 16 hex of
   sha256(lib ‖ panel), so every changed byte changes every URL,
 - `manifest.json` `version` stamped from `APP_VERSION` (`0.0.0-dev` →
-  `0.0.0`; anything not `X.Y.Z` fails loudly),
+  `0.0.0`, or `0.0.0+pr.<n>` on a pull request run; anything not `X.Y.Z`
+  fails loudly),
 - `LICENSE`, `NOTICE`, generated `THIRD_PARTY.md` (same generator as the
   release, `buildThirdPartyMarkdown`).
 
@@ -335,7 +336,9 @@ companion. `npm run lint:ha` runs ruff on `ha/` and the integration.
 
 Two jobs in `.github/workflows/pages.yml`, no logic in YAML:
 
-- `ha-companion`: `npm ci`, `build:ha`, `lint:ha`, `test:ha`, `test:ha:min`.
+- `ha-companion`: `npm ci`, `build:ha`, `lint:ha`, `test:ha`, `test:ha:min`,
+  then uploads `dist-ha/odl_designer.zip` as the workflow artifact
+  `odl_designer-pr-<n>` (amendment 2026-12-13 below).
 - `ha-validate`: `home-assistant/actions/hassfest` and `hacs/action`
   (`category: integration`, nothing ignored since PR 2).
 
@@ -572,3 +575,47 @@ holds a read-only token. On a laptop the same command runs that code with
 the developer's privileges. The test libraries stay
 the pinned release's, so a failure can also mean the new release needs newer
 libraries.
+
+## Amendment 2026-12-13: open the display's device
+
+While a display is picked, the designer's display-config header has a button
+that opens that display's device page in Home Assistant; a display named in
+the panel's notice has the same link when it has a device (maintainer ruling
+on placement: left of the lock, not a toolbar action).
+
+- **No new data for the picker.** A target's `id` already is the id of the
+  stock entry's device in the device registry (the panel sends to it), so the
+  panel builds `/config/devices/device/<id>` from it. Only the notes gained a
+  field, `device_id`, `None` when Home Assistant has no device for the entry;
+  a not-offered display is now named from that same device (the one with the
+  entry's Bluetooth address) rather than from the first named device of the
+  entry.
+- **Embed side:** `HostTarget.details` + `onTargetDetails` (ADR-018,
+  amendment 2026-12-13). The label "Open device" is the panel's; the designer
+  has no such word.
+- **A new browser tab, not in-app navigation.** The open design would survive
+  in-app navigation: leaving the panel unmounts it, which stores a waiting
+  edit, and the design, variables and display choice come back from the
+  browser store ("Work survives navigation" above). The new tab is chosen
+  anyway: the design stays on screen next to the device page, which is what
+  the button is for (look something up, come back), and it does not depend on
+  that store being available — where the browser keeps no work (the notices
+  in docs/ha-companion.md), navigating away would lose it. The URL is
+  absolute on the page's own origin (`document.baseURI`), so the address that
+  reaches the panel — a LAN host over plain HTTP, a reverse proxy — reaches
+  the device page; nothing here needs a secure context. Cost, accepted: a
+  user who did not choose "Keep me logged in" logs in again in the new tab,
+  and what Home Assistant's mobile apps do with a new window is not verified.
+
+## Amendment 2026-12-13: a pull request's integration zip
+
+Maintainer ruling: every pull request offers the built integration as a
+workflow artifact; no prereleases, no tags, no token changes. The
+`ha-companion` job uploads the `dist-ha/odl_designer.zip` it already built
+and tested (`odl_designer-pr-<n>`, 14 days). `tools/assembleHaIntegration.ts`
+stamps a pull request build `0.0.0+pr.<n>` — valid SemVer for Home
+Assistant's loader, and not a version any release has — read from GitHub's
+`GITHUB_REF_NAME` (`<n>/merge`) by `manifestVersionFromEnv`, which both the
+assembling and the zipping use. A release (`APP_VERSION` = `X.Y.Z`) ignores
+it. On a pull request run the Python legs therefore load the integration at
+that version. User steps: docs/ha-companion.md, "Testing a pull request".

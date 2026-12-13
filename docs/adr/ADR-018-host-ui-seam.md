@@ -51,6 +51,41 @@ never from a kept canvas, which may be another display's (ADR-007) — turned
 only by a rotation the user recorded for that target. Still one channel: no
 option, no handle method, no host-side selection.
 
+Amended 2026-12-13 (**target details**, maintainer ruling on placement): a
+target may declare `details: { label }`, and while the design is pinned to
+that target the display-config header carries one icon button immediately
+left of the lock, named by that label, which reports
+`onTargetDetails(targetId)`. It is part of the targets seam, not a fifth one,
+and it fits the seam grammar as it stands: the declaration is typed data
+pushed in with the target (re-pushable, diffed, validated at the push
+boundary), the click is intent flowing out with an opaque id, and the handler
+is a stable closure fixed at mount — required by any target that declares
+`details`, exactly as `onAction` is by `actions`.
+
+- **Why a callback and not a per-target URL the designer opens.** The host
+  owns navigation. Whether the details open in place, in a new tab or in a
+  dialog, and whether leaving the page is safe for unsaved work, are host
+  policy the designer cannot know; a host whose details are a dialog has no
+  URL at all (the litmus test: a non-web-page host must be able to implement
+  it). A URL would also make the designer the party that navigates the host's
+  window from inside the shadow root, and would hand it a string to vet
+  (`javascript:` and friends) for a job it does not need. The callback costs
+  the host one line.
+- **Why the label comes from the host.** The designer has no domain-neutral
+  word for what a target is on the host's side ("device" is the Home
+  Assistant companion's word and stays there), and an invented neutral one
+  ("details") would be less clear to the user than the host's own. So the
+  label is required host text, rendered as plain text — the same kind of
+  carve-out as `hostOwnsAssets`'s `hint`: the *content* is host-specific, the
+  field and its behaviour are not.
+- **Why the header row and not an action button.** It concerns the selected
+  target, not the payload, and sits with the other two controls that do
+  (picker, lock). It appears only for the target `onTargetSelected` last
+  reported — pinned (locked) and in the host's current list — so the id
+  handed back is always one the host offers now; on the virtual display, an
+  unlocked config, a stale selection or a target without `details` the button
+  is not rendered. Standalone has no targets and is unchanged.
+
 **Executed at 2.0** ([issue #121](https://github.com/schlomo/odl-drawcustom-designer/issues/121)):
 every "at 2.0" clause below has shipped as one `feat!:` cut — the targets seam
 subsumed the `capabilities`/`setCapabilities`/`lock` channel (a one-element
@@ -446,7 +481,7 @@ Every seam above follows one shape, and any future addition must fit it:
   `renderPreview`) — the direction `states` and `targets` already run in.
 - **Intent flows out as callbacks carrying payload plus opaque ids and live
   display/render state** (`onAction(id, payload, { targetId, display,
-  render })`, `onTargetSelected(id | null)`) — the designer reports what the
+  render })`, `onTargetSelected(id | null)`, `onTargetDetails(id)`) — the designer reports what the
   user did and hands over the current payload; it never exposes a second,
   action-specific save channel.
 - **State flows out via a read handle plus optional change notification;

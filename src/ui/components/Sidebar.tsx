@@ -1,4 +1,4 @@
-import { mdiLock, mdiLockOpen } from '@mdi/js'
+import { mdiLock, mdiLockOpen, mdiOpenInNew } from '@mdi/js'
 import { useMemo, useState } from 'react'
 import type { AssetKind, AssetUploadResult, DrawElement, TagColorMode } from '../../core'
 import type { HaMockContext } from '../../core'
@@ -76,6 +76,13 @@ interface SidebarProps {
   selectedTargetLabel?: string | null
   /** Picker choice: a target id, or null for the virtual display. */
   onSelectDisplayTarget?: (targetId: string | null) => void
+  /**
+   * The host's name for the details of the target the design is pinned to
+   * (`HostTarget.details`), or null/absent when there is nothing to open:
+   * no button is rendered at all then.
+   */
+  targetDetailsLabel?: string | null
+  onOpenTargetDetails?: () => void
   onSetMockState: (entityId: string, value: string) => void
   onAddMockEntity: (entityId: string, value: string) => void
   onRemoveMockEntity: (entityId: string) => void
@@ -157,6 +164,8 @@ export function Sidebar({
   selectedTargetId = null,
   selectedTargetLabel = null,
   onSelectDisplayTarget,
+  targetDetailsLabel,
+  onOpenTargetDetails,
   onSetMockState,
   onAddMockEntity,
   onRemoveMockEntity,
@@ -234,22 +243,35 @@ export function Sidebar({
       <section className={`shrink-0 border-b ${shell.panelBorder} p-3 pr-5`}>
         {displayLock ? (
           <div className="flex items-center justify-between gap-2">
-            <h2 className={shell.heading}>Display config</h2>
-            <IconButton
-              compact
-              iconPath={displayLock === 'locked' ? mdiLock : mdiLockOpen}
-              iconSize={14}
-              tooltip={
-                displayLock === 'locked' ? 'Unlock display config' : 'Lock display config'
-              }
-              tooltipAlign="end"
-              // Flush with the top of this `overflow-hidden` sidebar (issue
-              // #70 review): an upward bubble has no room and gets clipped by
-              // the sidebar's own top edge, reading as hidden behind the app
-              // header above it.
-              tooltipPlacement="below"
-              onClick={onToggleDisplayLock}
-            />
+            <h2 className={`min-w-0 ${shell.heading}`}>Display config</h2>
+            <div className="flex shrink-0 items-center gap-1">
+              {targetDetailsLabel ? (
+                <IconButton
+                  compact
+                  iconPath={mdiOpenInNew}
+                  iconSize={14}
+                  tooltip={targetDetailsLabel}
+                  tooltipAlign="end"
+                  tooltipPlacement="below"
+                  onClick={onOpenTargetDetails}
+                />
+              ) : null}
+              <IconButton
+                compact
+                iconPath={displayLock === 'locked' ? mdiLock : mdiLockOpen}
+                iconSize={14}
+                tooltip={
+                  displayLock === 'locked' ? 'Unlock display config' : 'Lock display config'
+                }
+                tooltipAlign="end"
+                // Flush with the top of this `overflow-hidden` sidebar (issue
+                // #70 review): an upward bubble has no room and gets clipped by
+                // the sidebar's own top edge, reading as hidden behind the app
+                // header above it.
+                tooltipPlacement="below"
+                onClick={onToggleDisplayLock}
+              />
+            </div>
           </div>
         ) : (
           <h2 className={shell.heading}>Display config</h2>

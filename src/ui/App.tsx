@@ -167,6 +167,7 @@ export function App({ bootstrap, host }: AppProps) {
     selectedTargetLabel,
     selectDisplayTarget,
     activeTargetId,
+    activeTargetDetails,
     hostActions,
     setElements,
     mockContext,
@@ -502,6 +503,12 @@ export function App({ bootstrap, host }: AppProps) {
    * is a dependency because the referenced-but-unset names it contributes
    * (reported as `""`) change with the payload.
    */
+  const onTargetDetails = host.onTargetDetails
+  const openTargetDetails = useCallback(() => {
+    if (activeTargetId != null) {
+      onTargetDetails?.(activeTargetId)
+    }
+  }, [activeTargetId, onTargetDetails])
   const previewVariables = useMemo(() => reportVariables(variables, elements), [elements, variables])
   // Host-rendered display preview (issue #109, ADR-018 preview seam). It reads
   // the same payload every other host channel does, so the image the user sees
@@ -973,6 +980,8 @@ export function App({ bootstrap, host }: AppProps) {
           selectedTargetId={selectedTargetId}
           selectedTargetLabel={selectedTargetLabel}
           onSelectDisplayTarget={selectDisplayTarget}
+          targetDetailsLabel={activeTargetDetails?.label}
+          onOpenTargetDetails={openTargetDetails}
           onSetMockState={setMockState}
           onAddMockEntity={addMockEntity}
           onRemoveMockEntity={removeMockEntity}

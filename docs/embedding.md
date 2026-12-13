@@ -68,6 +68,9 @@ const handle = mount(document.getElementById('designer'), {
   onTargetSelected(targetId) {
     // user picked a display (or the virtual display: targetId === null)
   },
+  onTargetDetails(targetId) {
+    // optional: user asked for your details of the selected display — see below
+  },
   async renderPreview(payload, context) {
     // optional: render the payload yourself — see below
     return await yourBackend.dryRun(payload, context)
@@ -362,6 +365,34 @@ handle.setTargets([...targets, discoveredDisplay])   // appears in the picker, n
 
 - **Malformed lists throw** at the push that carries them (missing or duplicate `id`, missing `label`, missing `display`) and leave the designer untouched; a bad list passed to `mount()` throws before the container is touched. `id` and `label` are trimmed, so incidental padding never reaches the picker or the id echoed back.
 - **No targets, no picker.** A designer that is pushed no targets renders exactly the display-config area the standalone app does. Once a display has been adopted the picker stays — an emptied list leaves the "Virtual display" entry standing, because that control is how the user leaves the display they are on.
+
+#### Target details — `details` / `onTargetDetails`
+
+A target may declare that you have **more to show about it**: its own page in your application, a status dialog, anything. While the design is pinned to that target, the display-config header shows one icon button immediately left of the lock; activating it calls `onTargetDetails(targetId)`. What happens then is yours — the designer opens nothing and navigates nowhere.
+
+```js
+const handle = mount(el, {
+  targets: [
+    {
+      id: 'display.kitchen',
+      label: 'Kitchen tag',
+      display: { /* … */ },
+      details: { label: 'Open display page' }, // the button's name and tooltip, in your words
+    },
+    { id: 'display.office', label: 'Office display', display: { /* … */ } }, // no details, no button
+  ],
+  onTargetDetails(targetId) {
+    // Runs inside the user's click, so opening a window here is allowed.
+    window.open(yourPageFor(targetId), '_blank', 'noopener')
+  },
+})
+```
+
+- **`details.label` is required and is the only text**: it is the button's accessible name and its tooltip, shown as-is (trimmed). The designer has no word of its own for what a target is on your side.
+- **Shown only for the target the design is pinned to**, and only when that target's entry in your **current** list declares `details`. No button on the virtual display, while the display config is unlocked, for a target without `details`, or for a selection your list no longer offers — `onTargetDetails` therefore only ever receives an id you are offering right now. When there is no button it is not rendered at all; nothing is reserved for it.
+- **`onTargetDetails` is required alongside any target that declares `details`**, at `mount()` and for a later `setTargets()`. It is fixed at mount (functions are not pushed), so a button registered without it could never do anything; both reject, like `actions` without `onAction`.
+- **Re-pushable like the rest of the target.** Adding, removing or relabeling `details` in a `setTargets()` push shows, hides or renames the button, and moves nothing else. A malformed one (`details` not an object, a missing or empty `label`) throws at the push that carries it.
+- **A callback, not a URL.** The designer does not take a link to open: where a target's details live, whether they open in place or beside the design, and whether leaving is safe for unsaved work are host decisions, and a host that shows a dialog has no URL to give.
 
 #### What a display *is* — `display` (`HostDisplaySpec`)
 
@@ -844,6 +875,7 @@ Everything that would otherwise be an `embedded` conditional in the React shell 
 | `persistence` | IndexedDB writers | `null` — the host owns the payload; with the [`persistence`](#persistence) mount option, writers to that key's own IndexedDB store |
 | `actions` / `onAction` | absent — no action chrome | host-registered buttons |
 | `targets` / `onTargetSelected` | absent — no display picker | host-pushed displays in the picker |
+| `onTargetDetails` | absent — no details button | the handler for targets that declare `details` |
 | `renderPreview` | absent — no Display preview toggle | host-rendered preview when supplied |
 | `resolveAsset` | absent — local resolution only | host-supplied last tier when supplied |
 | `assetUploadsEnabled` | always `true` | `false` only when `hostOwnsAssets` is set |

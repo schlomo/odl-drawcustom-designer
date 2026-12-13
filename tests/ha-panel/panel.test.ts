@@ -110,7 +110,9 @@ describe('odl-designer-panel', () => {
       { resubscribe: false },
     )
     const options = mounted.options!
-    expect(options.targets).toEqual([{ id: 'dev1', label: 'Kitchen', display: SPEC }])
+    expect(options.targets).toEqual([
+      { id: 'dev1', label: 'Kitchen', display: SPEC, details: { label: 'Open device' } },
+    ])
     expect(options.states).toMatchObject({ 'sun.sun': { state: 'above_horizon', name: 'Sun' } })
     expect(options.title).toBe('Visual Designer')
     expect(options.theme).toBe('dark')
@@ -244,6 +246,38 @@ describe('odl-designer-panel', () => {
     expect(notice.textContent).toContain('Kitchen: OpenDisplay has a repair open for it.')
     hass.emitDisplays({ ...DISPLAYS, notes: [] })
     expect(notice.hidden).toBe(true)
+  })
+
+  it('opens the selected display’s device page in a new tab, on this Home Assistant’s own origin', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const hass = fakeHass(async () => DISPLAYS)
+    await connect(hass)
+    mounted.options!.onTargetDetails!('dev1')
+    expect(open.mock.calls).toEqual([
+      [`${window.location.origin}/config/devices/device/dev1`, '_blank', 'noopener'],
+    ])
+    open.mockRestore()
+  })
+
+  it('lets the user open the device of a noted display, when Home Assistant has one for it', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const hass = fakeHass(async () => DISPLAYS)
+    const panel = await connect(hass)
+    hass.emitDisplays({
+      ...DISPLAYS,
+      notes: [
+        { label: 'Hall', offered: false, reason: 'OpenDisplay is waiting for the display to answer', device_id: 'dev2' },
+        { label: 'Attic', offered: false, reason: 'OpenDisplay has not set it up', device_id: null },
+      ],
+    })
+    const buttons = [...panel.shadowRoot!.querySelectorAll<HTMLButtonElement>('.notice button')]
+    expect(buttons.map((button) => button.textContent)).toEqual(['Open device'])
+    expect(buttons[0]!.getAttribute('aria-label')).toBe('Open device: Hall')
+    buttons[0]!.click()
+    expect(open.mock.calls).toEqual([
+      [`${window.location.origin}/config/devices/device/dev2`, '_blank', 'noopener'],
+    ])
+    open.mockRestore()
   })
 
   it('subscribes again itself when Home Assistant’s connection comes back, and applies the new list', async () => {

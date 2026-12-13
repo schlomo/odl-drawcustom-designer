@@ -71,6 +71,7 @@ Everything that was a mode conditional is now policy declared by a
 | `persistence: DesignerPersistence \| null` | Session/mocks/variables writers. `null` = the host owns persistence ([ADR-010](ADR-010-ha-embed-mode.md)). The M4 HA panel adapter can write HA storage without touching the shell |
 | `actions?` / `onAction?` | Host toolbar buttons and the callback they fire — the only save/send channel ([ADR-018](ADR-018-host-ui-seam.md)). *Superseded the 1.x `onSaveRequest?` field (“Save channel; presence alone shows the Save button”), removed at 2.0.* |
 | `targets?` / `onTargetSelected?` | The displays the host knows about and the selection report — the only display channel. *Superseded the 1.x `capabilities`/`lock` options and `setCapabilities()`, removed at 2.0.* |
+| `onTargetDetails?` | The handler for targets that declare `details` ([ADR-018](ADR-018-host-ui-seam.md), amendment 2026-12-13): the user asked for the host's details of the selected target. Absent standalone |
 | `loadBootstrap()` | Initial state. Async for standalone (IndexedDB + `#d=` hash), synchronous for embedded — so invalid `payload` YAML still throws out of `mount()` |
 | `subscribeBootstrapChanges?` | Host-driven re-bootstrap; standalone's same-tab `#d=` navigation. Embedded hosts push through `MountHandle` instead |
 | `registerPushTarget?` | Supplied by the lifecycle (it owns the push queue), never by an adapter |

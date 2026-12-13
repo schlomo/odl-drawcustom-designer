@@ -72,7 +72,13 @@ async def test_mono_bwr_bwry_panels_become_targets(
     }
     for panel in (MONO, BWR, BWRY):
         target = by_label[f"OpenDisplay {panel.name}"]
+        # The id is the device registry id: the panel sends to it and opens
+        # its device page (/config/devices/device/<id>) with it.
         assert target["id"] == added[panel.name].device_id
+        (device,) = dr.async_entries_for_config_entry(
+            dr.async_get(hass), added[panel.name].entry.entry_id
+        )
+        assert target["id"] == device.id
         spec = target["display"]
         assert (spec["pixelWidth"], spec["pixelHeight"]) == (panel.width, panel.height)
         assert (spec["renderWidth"], spec["renderHeight"]) == (
@@ -133,6 +139,8 @@ async def test_unloaded_stock_entries_are_not_targets(
     (note,) = answer["notes"]
     assert (note["label"], note["offered"]) == ("OpenDisplay Small Mono", False)
     assert "not set it up" in note["reason"]
+    # Its device is still in Home Assistant, so the user can be led to it.
+    assert note["device_id"] == gone.device_id
 
 
 @pytest.mark.usefixtures("companion")
@@ -154,6 +162,21 @@ async def test_a_disabled_stock_display_is_named_as_disabled(
         False,
         "it is disabled in Home Assistant",
     )
+
+
+@pytest.mark.usefixtures("companion")
+async def test_a_noted_display_without_a_device_names_none(
+    hass: HomeAssistant,
+    add_stock_display: AddStockDisplay,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """A display Home Assistant has no device for is still named, with no device to open."""
+    display = await add_stock_display(MONO)
+    assert await hass.config_entries.async_unload(display.entry.entry_id)
+    dr.async_get(hass).async_remove_device(display.device_id)
+    await hass.async_block_till_done()
+    (note,) = (await _displays(hass, hass_ws_client))["notes"]
+    assert (note["label"], note["device_id"]) == ("OpenDisplay Small Mono", None)
 
 
 @pytest.mark.usefixtures("companion")
@@ -241,6 +264,7 @@ async def test_only_a_stock_repair_that_blocks_sending_is_named(
     (note,) = blocked["notes"]
     assert (note["label"], note["offered"]) == ("OpenDisplay Medium BWR", True)
     assert "refuses to send" in note["reason"]
+    assert [note["device_id"]] == _ids(blocked)
 
     # Stock asks whether the issue exists, so ignoring it changes nothing.
     ir.async_ignore_issue(

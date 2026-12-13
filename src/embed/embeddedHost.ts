@@ -4,7 +4,11 @@ import { DEFAULT_DISPLAY_CONFIG } from '../ui/preferences/displayConfig'
 import type { DesignerDemo, DesignerHost } from './host'
 import { createMountStore, type MountStore } from './mountStore'
 import { assertActionsAreHandled, normalizeHostActions } from './hostActions'
-import { autoAdoptedHostTarget, normalizeHostTargets } from './hostTargets'
+import {
+  assertTargetDetailsAreHandled,
+  autoAdoptedHostTarget,
+  normalizeHostTargets,
+} from './hostTargets'
 import {
   assertHostStates,
   displaySpecToCanvas,
@@ -133,6 +137,9 @@ export function createEmbeddedHost(options: MountOptions): DesignerHost {
     assertActionsAreHandled(actions, options.onAction, 'mount()')
   }
   const targets = options.targets ? normalizeHostTargets(options.targets) : undefined
+  if (targets) {
+    assertTargetDetailsAreHandled(targets, options.onTargetDetails, 'mount()')
+  }
   // The host demo is parsed here for the same reason: a malformed one must
   // throw out of `mount()` like an invalid `payload`, never out of a click.
   const demo = options.demo !== undefined ? normalizeHostDemo(options.demo) : undefined
@@ -162,6 +169,7 @@ export function createEmbeddedHost(options: MountOptions): DesignerHost {
     onAction: options.onAction,
     targets,
     onTargetSelected: options.onTargetSelected,
+    onTargetDetails: options.onTargetDetails,
     renderPreview: options.renderPreview,
     demo,
     // Last asset tier (issue #138): the mount lifecycle installs it, so the
