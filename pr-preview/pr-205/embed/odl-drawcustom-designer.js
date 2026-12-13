@@ -9057,7 +9057,7 @@ function ie(e) {
 	return `${S}-${e}`;
 }
 // src/core/buildInfo.ts
-var ae = /* @__PURE__ */ new Set(["dev", "test"]), O = "feat/ha-companion-packaging", k = "efb3bcf", oe = "cd981a0", se = "0.0.0-dev", ce = /^\d+\.\d+\.\d+$/;
+var ae = /* @__PURE__ */ new Set(["dev", "test"]), O = "feat/ha-companion-packaging", k = "819a9f6", oe = "ccda346", se = "0.0.0-dev", ce = /^\d+\.\d+\.\d+$/;
 function A(e) {
 	return ce.test(e);
 }
