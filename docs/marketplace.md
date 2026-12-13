@@ -171,6 +171,22 @@ folder), `country` (works everywhere), `hacs` (read but not compared).
    pads the logo onto a transparent square for the icons (no distortion) and
    keeps its aspect ratio for the logos, downscaling only;
    `ha/tests/test_brand_images.py` fails when the committed images are stale.
+   **Why the Marketplace page shows "icon not available" for a custom
+   repository (2026-12-13, read from Home Assistant 2026.12.0).** The
+   repository page asks `/api/brands/marketplace/<domain>/icon.png`
+   (`components/brands/__init__.py`, `BrandsMarketplaceView`). That view
+   serves the `brand/` folder of an integration only once it is *installed*
+   (`_serve_from_custom_integration`); for one that is not, it asks the
+   brands CDN (`brands.home-assistant.io/<domain>/icon.png`, then
+   `.../marketplace/<domain>/icon.png`) and, failing both, serves the
+   CDN's "icon not available" placeholder. A custom repository is in
+   neither CDN path (both answer 404 for `odl_designer`), and the shipped
+   zip does contain `brand/icon.png`, so nothing inside this repository can
+   change the page of a not-yet-installed custom repository: the icon
+   appears after installing it, or once the repository is in the Marketplace
+   catalog (how the CDN is fed from the catalog is not documented: UNVERIFIED).
+   Also UNVERIFIED on a live system: that the tile shows the icon after
+   install.
 6. **Local install exactly as the Marketplace does it (2026-12-05).**
    `APP_VERSION=9.8.7 node tools/createRelease.ts --dry-run`, twice:
    identical checksums for all three `.sha256` assets

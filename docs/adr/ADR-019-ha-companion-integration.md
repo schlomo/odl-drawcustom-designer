@@ -73,15 +73,20 @@ Facts that shaped the design (measured, not assumed):
   requirements); no ordering on stock is needed, because setup only checks
   the integration and its libraries and displays are read per request.
 - Stock presence is checked explicitly (`stock.async_stock_problem`), in this
-  order: not installed / only the built-in core integration → `stock_missing`;
-  the designer fork (manifest name contains "(fork:" or the integration has a
-  `designer/` directory) → `stock_fork`; version < 4.0.0 → `stock_missing`;
-  then `async_get_integration_with_requirements` and an import of
-  `opendisplay`, `opendisplay.models.config_json` and `odl_renderer` in the
-  import executor — a missing library is `stock_missing` too. Each aborts the
-  config flow with a translated reason and, at setup, raises a translated
-  `ConfigEntryError` plus a repair issue that is deleted once stock is fine
-  and when the entry is removed.
+  order: not installed → `stock_missing`; only the built-in core integration
+  → `stock_builtin`; the designer fork (manifest name contains "(fork:" or the
+  integration has a `designer/` directory) → `stock_fork`; version < 4.0.0 →
+  `stock_too_old`; then `async_get_integration_with_requirements`
+  (`stock_requirements` on failure) and an import of `opendisplay`,
+  `opendisplay.models.config_json` and `odl_renderer` in the import executor
+  (`stock_unusable` on failure). Each aborts the config flow with a
+  translated reason and, at setup, raises a translated `ConfigEntryError`
+  plus a repair issue that is deleted once stock is fine and when the entry
+  is removed. **Every one of these messages ends with the concrete next
+  steps for its case** (Marketplace install, confirm replacing the built-in
+  integration, restart, add ODL Designer again), in all three places
+  (`config.abort`, `exceptions`, `issues`); `ha/tests/test_setup_guidance.py`
+  fails for a reason without them.
 - **Nothing stock-dependent is imported before that check.** `__init__.py`,
   `config_flow.py` and `stock.py` import no stock library at module level;
   the views and the WebSocket command live in `endpoints.py`, imported in the

@@ -66,7 +66,11 @@ class DisplayNotAvailable(HomeAssistantError):
 
 @dataclass(frozen=True)
 class StockProblem:
-    """Why the companion cannot work: a translation key and its `problem` text."""
+    """Why the companion cannot work: a translation key and its `problem` text.
+
+    Every translation key names its own next steps in strings.json
+    (ha/tests/test_setup_guidance.py): a refusal without them is a bug.
+    """
 
     translation_key: str
     problem: str
@@ -96,14 +100,14 @@ async def async_stock_problem(hass: HomeAssistant) -> StockProblem | None:
         return StockProblem("stock_missing", "not installed")
     if integration.is_built_in:
         return StockProblem(
-            "stock_missing",
+            "stock_builtin",
             "only the built-in Home Assistant OpenDisplay integration is installed",
         )
     if await hass.async_add_executor_job(_is_fork, integration):
         return StockProblem("stock_fork", f"{integration.name} {integration.version}")
     if integration.version is None or integration.version < STOCK_MIN_VERSION:
         return StockProblem(
-            "stock_missing",
+            "stock_too_old",
             f"version {integration.version} is older than {STOCK_MIN_VERSION}",
         )
     try:
@@ -120,7 +124,7 @@ async def async_stock_problem(hass: HomeAssistant) -> StockProblem | None:
             await hass.async_add_import_executor_job(importlib.import_module, name)
         except ImportError as err:
             return StockProblem(
-                "stock_missing", f"its library {name} cannot be imported: {err}"
+                "stock_unusable", f"its library {name} cannot be imported: {err}"
             )
     return None
 
