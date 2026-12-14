@@ -51,6 +51,77 @@ never from a kept canvas, which may be another display's (ADR-007) — turned
 only by a rotation the user recorded for that target. Still one channel: no
 option, no handle method, no host-side selection.
 
+Amended 2026-12-13 (**target details**, maintainer ruling on placement): a
+target may declare `details: { label }`, and while the design is pinned to
+that target the display-config header carries one icon button immediately
+left of the lock, named by that label, which reports
+`onTargetDetails(targetId)`. It is part of the targets seam, not a fifth one,
+and it fits the seam grammar as it stands: the declaration is typed data
+pushed in with the target (re-pushable, diffed, validated at the push
+boundary), the click is intent flowing out with an opaque id, and the handler
+is a stable closure fixed at mount — required by any target that declares
+`details`, exactly as `onAction` is by `actions`.
+
+- **Why a callback and not a per-target URL the designer opens.** The host
+  owns navigation. Whether the details open in place, in a new tab or in a
+  dialog, and whether leaving the page is safe for unsaved work, are host
+  policy the designer cannot know; a host whose details are a dialog has no
+  URL at all (the litmus test: a non-web-page host must be able to implement
+  it). A URL would also make the designer the party that navigates the host's
+  window from inside the shadow root, and would hand it a string to vet
+  (`javascript:` and friends) for a job it does not need. The callback costs
+  the host one line.
+- **Why the label comes from the host.** The designer has no domain-neutral
+  word for what a target is on the host's side ("device" is the Home
+  Assistant companion's word and stays there), and an invented neutral one
+  ("details") would be less clear to the user than the host's own. So the
+  label is required host text, rendered as plain text — the same kind of
+  carve-out as `hostOwnsAssets`'s `hint`: the *content* is host-specific, the
+  field and its behaviour are not.
+- **Why the header row and not an action button.** It concerns the selected
+  target, not the payload, and sits with the other two controls that do
+  (picker, lock). It appears only for the target `onTargetSelected` last
+  reported — pinned (locked) and in the host's current list — so the id
+  handed back is always one the host offers now; on the virtual display, an
+  unlocked config, a stale selection or a target without `details` the button
+  is not rendered. Standalone has no targets and is unchanged.
+
+Same amendment, second part (**unavailable targets**, maintainer ruling
+2026-12-13: "we shouldn't have multiple error places for the same things"). A
+display the host knows but cannot act on right now used to have two bad
+outcomes: the host dropped it from `targets`, so the designer's stale box
+advised "pick another display to switch" about a display that was about to
+come back, and the host explained the real reason in a banner of its own —
+two places for one fact, found on a live system. Now the host keeps the
+display in the list and declares `unavailable: { reason }` on it.
+
+- **Still the targets channel, and still a target.** One channel per concern:
+  no second list of "known but unusable" displays, no option, no handle
+  method. An unavailable target is listed (marked), selectable, adopts its
+  `display` spec, is auto-adopted when alone, round-trips its id and keeps
+  its `details`. `unavailable` changes presentation only, so every existing
+  rule of this seam holds for it unchanged. Selecting it applies its declared
+  spec rather than being impossible: the design for that display stays
+  correct while it is away, which is the case that prompted the ruling (a
+  firmware update with the designer open).
+- **One box.** The status box under the picker is the single place for "this
+  display is not usable now". It carries the host's `reason` verbatim when the
+  selected target declares one, and the designer's generic text only for the
+  state the designer derives itself — a selected target *missing* from the
+  list (keep-and-mark-stale), about which the host said nothing. The two are
+  exclusive by construction: a target is either in the list or not.
+- **Stale is unchanged, and is now the fallback.** Keep-and-mark-stale still
+  holds (derived, never stored; no id handed back for a display the host no
+  longer offers). `unavailable` is its informed counterpart: same mark in the
+  picker, the host's words in the box, and the id still reported because the
+  host still offers it.
+- **The designer disables nothing.** Refusing to act on an unavailable target
+  stays host-side (`disabledReason`), like every other meaning an action has
+  (`HostActionButtons` stays free of action-specific behaviour): only the
+  host knows which of its actions need the display to be reachable.
+- **The reason is host text**, plain, required, shown as-is — the same
+  carve-out as `details.label` and `hostOwnsAssets`'s `hint`.
+
 **Executed at 2.0** ([issue #121](https://github.com/schlomo/odl-drawcustom-designer/issues/121)):
 every "at 2.0" clause below has shipped as one `feat!:` cut — the targets seam
 subsumed the `capabilities`/`setCapabilities`/`lock` channel (a one-element
@@ -446,7 +517,7 @@ Every seam above follows one shape, and any future addition must fit it:
   `renderPreview`) — the direction `states` and `targets` already run in.
 - **Intent flows out as callbacks carrying payload plus opaque ids and live
   display/render state** (`onAction(id, payload, { targetId, display,
-  render })`, `onTargetSelected(id | null)`) — the designer reports what the
+  render })`, `onTargetSelected(id | null)`, `onTargetDetails(id)`) — the designer reports what the
   user did and hands over the current payload; it never exposes a second,
   action-specific save channel.
 - **State flows out via a read handle plus optional change notification;

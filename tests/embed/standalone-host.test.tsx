@@ -165,6 +165,17 @@ describe('standalone host adapter', () => {
     expect(document.documentElement.classList.contains('dark')).toBe(false)
   })
 
+  it('renders the display-config heading bare: no row around it, no buttons beside it', async () => {
+    mountStandalone()
+
+    const heading = await waitFor(() => designer().getByRole('heading', { name: 'Display config' }))
+    const section = heading.parentElement!
+    expect(section.tagName).toBe('SECTION')
+    expect(section.firstElementChild).toBe(heading)
+    expect(within(section).queryAllByRole('button', { name: /display config|details/i })).toEqual([])
+    expect(heading.className).not.toMatch(/min-w-0/)
+  })
+
   it('applies a dark system preference to the document before React renders', () => {
     stubMatchMedia(true)
 

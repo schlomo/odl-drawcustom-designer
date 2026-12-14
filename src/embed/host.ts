@@ -13,6 +13,7 @@ import type {
   HostStates,
   HostStatusChangeHandler,
   HostTarget,
+  HostTargetDetailsHandler,
   HostTargetSelectedHandler,
 } from './types'
 
@@ -114,6 +115,12 @@ export interface DesignerHost {
    * virtual display. Absent for a host that pushes no targets.
    */
   readonly onTargetSelected?: HostTargetSelectedHandler
+  /**
+   * Details channel: the user asked for the details of the target the design
+   * is pinned to (`HostTarget.details`). Absent for a host whose targets
+   * declare none (standalone has no targets at all).
+   */
+  readonly onTargetDetails?: HostTargetDetailsHandler
   /**
    * Host-side payload renderer (issue #109, ADR-018 preview seam): present
    * only for a host that supplied `renderPreview`, and the sole reason the

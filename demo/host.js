@@ -130,10 +130,15 @@ const DISPLAY_SPEC_152X152_BW = {
   colorScheme: 0x00,
 }
 
+// Target details (ADR-018): this host has more to show about the kitchen tag,
+// so the designer paints one icon button left of the display-config lock while
+// the design is pinned to it — named by the label below — and reports the click
+// through `onTargetDetails`. The other displays declare none and get no button.
 const KITCHEN_TARGET = {
   id: 'display.kitchen',
   label: 'Kitchen tag (296×128 BWR)',
   display: DISPLAY_SPEC_296X128_BWR,
+  details: { label: 'Open display details' },
 }
 
 // The displays this host discovers one at a time — the "Add a display"
@@ -156,6 +161,7 @@ const ALL_TARGETS = [KITCHEN_TARGET, ADD_DISPLAY_QUEUE[0], ADD_DISPLAY_QUEUE[1]]
 const savedPayload = document.getElementById('saved-payload')
 const actionLog = document.getElementById('action-log')
 const targetLog = document.getElementById('target-log')
+const detailsLog = document.getElementById('details-log')
 const previewLog = document.getElementById('preview-log')
 const assetLog = document.getElementById('asset-log')
 
@@ -274,7 +280,11 @@ const mountsHostDemo = new URLSearchParams(location.search).get('demo') !== 'sho
 // `severity: 'caution'` is the reference case: Send drives real hardware.
 // `icon` takes any Material Design Icon name — the same vocabulary a payload
 // icon element accepts, so `monitor-dashboard` needs no special casing.
-function buildActions(displayOnline) {
+// Send is refused only for the display that is unavailable: a host stops acting
+// on an unavailable target itself, and says so briefly — the full reason is the
+// target's own `unavailable.reason`, shown under the picker.
+function buildActions() {
+  const selectedIsOffline = !displayOnline && selectedTargetId === KITCHEN_TARGET.id
   return [
     { id: 'save', label: 'Save' },
     {
@@ -282,7 +292,7 @@ function buildActions(displayOnline) {
       label: 'Send to display',
       icon: 'send',
       severity: 'caution',
-      disabledReason: displayOnline ? undefined : 'Display offline — reconnect to send',
+      disabledReason: selectedIsOffline ? 'Display offline — reconnect to send' : undefined,
     },
     { id: 'validate', label: 'Validate', icon: 'check' },
     // Host-side UI that never reads the design: `needsPayload: false` keeps
@@ -338,6 +348,8 @@ let targets = mountsWholeInventory ? ALL_TARGETS : [KITCHEN_TARGET]
 let selectedTargetId = null
 /** Flipped by the "Simulate preview failure" button — exercises the error path. */
 let previewShouldFail = false
+/** Set once the designer is mounted: `onTargetSelected` can run before `mount()` returns. */
+let pushActions = () => {}
 
 const handle = mount(document.getElementById('designer'), {
   payload: PAYLOAD,
@@ -353,10 +365,16 @@ const handle = mount(document.getElementById('designer'), {
     // `null` = the user switched to the virtual display (or unlocked the
     // display config), so the design is no longer pinned to real hardware.
     selectedTargetId = targetId
+    pushActions()
     targetLog.textContent =
       targetId === null
         ? 'Virtual display — no target selected'
         : `Selected display: ${targetId}`
+  },
+  // The host navigates: a real one opens its own page for this target (its
+  // router, a new tab, a dialog). This one only shows that it was asked.
+  onTargetDetails(targetId) {
+    detailsLog.textContent = `Details requested for: ${targetId} (at ${new Date().toLocaleTimeString()})`
   },
   // Preview provider (issue #109, ADR-018): the host renders the payload
   // itself and the designer shows that image instead of its own preview.
@@ -405,7 +423,7 @@ const handle = mount(document.getElementById('designer'), {
   // The host's own Load Demo (see HOST_DEMO above): fixed at mount, no push
   // channel. Left out, Load Demo loads the designer's bundled showcase.
   demo: mountsHostDemo ? HOST_DEMO : undefined,
-  actions: buildActions(displayOnline),
+  actions: buildActions(),
   onAction(id, payload, context) {
     // The designer reports which button fired, the current payload, the
     // opaque id of the display it is pinned to, and — since issue #105's
@@ -440,6 +458,8 @@ const handle = mount(document.getElementById('designer'), {
     actionLog.textContent = `Unhandled action: ${id}`
   },
 })
+pushActions = () => handle.setActions(buildActions())
+pushActions()
 
 // Expose for the Playwright e2e suite and for console experiments.
 window.designerHandle = handle
@@ -458,10 +478,25 @@ document.getElementById('push-cold').addEventListener('click', () => {
 })
 // Actions are re-pushable (ADR-018): the whole list goes back whenever host
 // state changes, and the designer diffs it — here a fake connection drop
-// disables Send with a reason, live.
+// disables Send for the kitchen tag with a reason, live.
 document.getElementById('toggle-connection').addEventListener('click', (event) => {
   displayOnline = !displayOnline
-  handle.setActions(buildActions(displayOnline))
+  pushActions()
+  // The same fact, declared on the target (ADR-018): the kitchen tag stays in
+  // the picker, marked unavailable, and the designer shows this reason under
+  // the picker while it is the selected display. Not sending to it is this
+  // host's own job — Send is disabled while it is the selected display.
+  targets = targets.map((target) =>
+    target.id === KITCHEN_TARGET.id
+      ? {
+          ...KITCHEN_TARGET,
+          ...(displayOnline
+            ? {}
+            : { unavailable: { reason: 'The kitchen tag is offline. It comes back by itself once it reconnects.' } }),
+        }
+      : target,
+  )
+  handle.setTargets(targets)
   event.target.textContent = displayOnline ? 'Simulate display offline' : 'Simulate display online'
 })
 // Targets are hot-updateable (ADR-018): a display the host learns about later

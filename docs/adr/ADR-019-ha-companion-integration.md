@@ -295,7 +295,8 @@ library bundle at runtime. Nothing in git is a built artifact:
 - `frontend/build.json` `{token, version}`; `token` = first 16 hex of
   sha256(lib ‖ panel), so every changed byte changes every URL,
 - `manifest.json` `version` stamped from `APP_VERSION` (`0.0.0-dev` →
-  `0.0.0`; anything not `X.Y.Z` fails loudly),
+  `0.0.0`, or `0.0.0+pr.<n>` on a pull request run; anything not `X.Y.Z`
+  fails loudly),
 - `LICENSE`, `NOTICE`, generated `THIRD_PARTY.md` (same generator as the
   release, `buildThirdPartyMarkdown`).
 
@@ -335,7 +336,9 @@ companion. `npm run lint:ha` runs ruff on `ha/` and the integration.
 
 Two jobs in `.github/workflows/pages.yml`, no logic in YAML:
 
-- `ha-companion`: `npm ci`, `build:ha`, `lint:ha`, `test:ha`, `test:ha:min`.
+- `ha-companion`: `npm ci`, `build:ha`, `lint:ha`, `test:ha`, `test:ha:min`,
+  then uploads `dist-ha/odl_designer.zip` as the workflow artifact
+  `odl_designer-pr-<n>` (amendment 2026-12-13 below).
 - `ha-validate`: `home-assistant/actions/hassfest` and `hacs/action`
   (`category: integration`, nothing ignored since PR 2).
 
@@ -515,7 +518,7 @@ the display leaving and returning in the tests, on the old code as well.
 1. `async_list_displays` walks **every** stock entry
    (`stock.entries`). An entry stock has not set up is not offered (stock's
    `drawcustom` refuses it) but is returned in `notes` with the reason
-   (`stock.not_offered_reason`: waiting for the display, being set up,
+   (`stock.not_set_up_reason`: waiting for the display, being set up,
    disabled, failed). An offered display is named too while one of the two
    repair issues exists for which stock's send refuses (`needs_migration_…`,
    `settings_lost_…`; `services.py` asks for exactly these by id, also when
@@ -526,7 +529,10 @@ the display leaving and returning in the tests, on the old code as well.
    The panel shows the notes in its notice banner. Notes are part of the
    subscription event, so they appear and clear without a reload; the
    subscription also listens to the repair issue registry for stock's
-   issues.
+   issues. *(Superseded the same day by "one place for a display's reason"
+   below: the reasons are still produced for exactly these displays, but
+   travel on the target as `unavailable`; there is no `notes` field and no
+   notice banner for them.)*
 2. **Still the cache, not `entry.runtime_data.device_config`** (proposed in
    PR 210). For a LOADED entry the two agree: stock writes the cache after
    every live setup, and the contract test compares the companion's preview
@@ -534,6 +540,9 @@ the display leaving and returning in the tests, on the old code as well.
    not LOADED has no runtime data at all, so reading it would not have
    offered the display either, and offering from the cache alone would offer
    a display the send refuses. One piece of private state stays one.
+   *(Partly superseded by "one place for a display's reason" below: a display
+   that is not set up is now listed from the cache, marked unavailable, and
+   the panel refuses to send to it. The cache stays the one source.)*
 3. **The panel owns its resubscription.** It subscribes with
    `resubscribe: false` and subscribes again itself on the connection's
    `ready` event. The library's own resubscription drops a refused one
@@ -572,3 +581,118 @@ holds a read-only token. On a laptop the same command runs that code with
 the developer's privileges. The test libraries stay
 the pinned release's, so a failure can also mean the new release needs newer
 libraries.
+
+## Amendment 2026-12-13: open the display's device
+
+While a display is picked, the designer's display-config header has a button
+that opens that display's device page in Home Assistant (maintainer ruling on
+placement: left of the lock, not a toolbar action). A display stock cannot
+send to now is a target too (next amendment), so it has the same button.
+
+- **No new data.** A target's `id` already is the id of the stock entry's
+  device in the device registry (the panel sends to it), so the panel builds
+  `/config/devices/device/<id>` from it.
+- **Embed side:** `HostTarget.details` + `onTargetDetails` (ADR-018,
+  amendment 2026-12-13). The label "Open device" is the panel's; the designer
+  has no such word.
+- **A new browser tab, not in-app navigation.** The open design would survive
+  in-app navigation: leaving the panel unmounts it, which stores a waiting
+  edit, and the design, variables and display choice come back from the
+  browser store ("Work survives navigation" above). The new tab is chosen
+  anyway: the design stays on screen next to the device page, which is what
+  the button is for (look something up, come back), and it does not depend on
+  that store being available — where the browser keeps no work (the notices
+  in docs/ha-companion.md), navigating away would lose it. The URL is
+  absolute on the page's own origin (`document.baseURI`), so the address that
+  reaches the panel — a LAN host over plain HTTP, a reverse proxy — reaches
+  the device page; nothing here needs a secure context. Cost, accepted: a
+  user who did not choose "Keep me logged in" logs in again in the new tab,
+  and what Home Assistant's mobile apps do with a new window is not verified.
+
+## Amendment 2026-12-13: a pull request's integration zip
+
+Maintainer ruling: every pull request offers the built integration as a
+workflow artifact; no prereleases, no tags, no token changes. The
+`ha-companion` job uploads the `dist-ha/odl_designer.zip` it already built
+and tested (`odl_designer-pr-<n>`, 14 days). `tools/assembleHaIntegration.ts`
+stamps a pull request build `0.0.0+pr.<n>` — valid SemVer for Home
+Assistant's loader, and not a version any release has — read from GitHub's
+`GITHUB_REF_NAME` (`<n>/merge`) by `manifestVersionFromEnv`, which both the
+assembling and the zipping use. A release (`APP_VERSION` = `X.Y.Z`) ignores
+it. On a pull request run the Python legs therefore load the integration at
+that version. User steps: docs/ha-companion.md, "Testing a pull request".
+
+## Amendment 2026-12-13: one place for a display's reason
+
+**Observation** (real hardware, the release with the notes banner): a
+display's firmware was updated with the designer open. The display left the
+picker and came back without a page reload, as designed. While it was away
+the designer's own box under the Display select read "Display no longer
+available … pick another display to switch", and no notes banner was seen.
+
+**The missing banner could not be reproduced.** The server side produces the
+note in this very sequence (`test_stock_contract.py`, real stock against the
+simulated display), and the released panel, loaded in a browser and fed that
+event, shows the banner above the designer. What fits the observation, and
+is not proven: a browser tab that was open across the companion's update
+keeps the old panel class (a custom element cannot be redefined without a
+page reload, and Home Assistant's frontend reconnects after a restart
+without one), and the old panel ignores `notes`. The banner was also plain
+grey text above the designer's header. Either way the design was wrong: two
+places said two different things about one display.
+
+**Maintainer ruling:** "We shouldn't have multiple error places for the same
+things." The reason a display is not usable belongs in the box beside the
+Display select.
+
+**Decisions.**
+
+1. **Every stock display the companion can describe is a target**, set up or
+   not. One stock cannot send to now carries the reason as `unavailable`
+   (`stock.not_set_up_reason`, or the blocking-repair reason for a set-up
+   display); the panel passes it on as `HostTarget.unavailable` (ADR-018,
+   same-day amendment). The designer marks it in the picker and shows the
+   reason in its one box when it is the selected display. The `notes` field
+   and the panel's notice banner for it are gone; the panel's notice only
+   says that the first list has not arrived yet. **An entry the user
+   disabled is not listed** (maintainer decision 2026-12-14): it was taken
+   out of use on purpose, and listing it would turn a lone working display
+   into a choice and stop its auto-adoption (ADR-018). An ignored discovery
+   stays skipped. Entries that are merely not set up (setup retry, in
+   progress, failed) stay listed as unavailable.
+2. **A display that is not set up is described from stock's cache**, like any
+   other (`stock.display_config` reads the config entry's data, which
+   outlives an unload), so it keeps its size and palette in the designer
+   while it is away, and the user's selection never goes stale over a
+   firmware update. Its device is the one with the entry's Bluetooth
+   address, set up or not (`stock.device_for_entry`, the one place that maps
+   entry to device), so its `id` is the same device id before, during and
+   after. No other device of the entry stands in for it (decision
+   2026-12-14: an "only device counts" fallback would change the id exactly
+   where it applies). **Size and colours of an unavailable display are as
+   OpenDisplay last read them** and may change once it is set up again, for
+   example after a firmware update that changes the display's configuration.
+3. **What cannot be a target is named in `error`**: no readable config, or no
+   device with the entry's Bluetooth address, set up or not. This is the
+   panel's error banner, as it already was for a set-up display that cannot
+   be described; for an entry that is also not set up, the text carries that
+   reason as well. It is the one per-display text left outside the designer,
+   because such a display has no entry in the picker to attach it to.
+4. **Sending stays refused by the panel**: Send is disabled ("This display is
+   not available now") for an unavailable display and the handler refuses it
+   too; stock would refuse anyway. Copy action YAML stays enabled — the
+   action is valid for when the display is back.
+5. **The display preview follows the same rule** (decision 2026-12-14): for a
+   display stock has not set up (`set_up: false` on its entry in the event),
+   the panel asks the server for nothing and the preview area says "No
+   display preview while this display is unavailable". It does not restate
+   the reason, which is beside the picker. A display that is unavailable only
+   for an open repair keeps its real preview. The render endpoint still
+   accepts loaded entries only (`stock.entry_for_device`, as `drawcustom`
+   does) for a request that races a change; what it answers then names the
+   display, never a raw device id.
+6. **The contract in its new form** (`test_stock_contract.py`): every stock
+   display is listed; every display stock's dry run fails for says why; a
+   target without `unavailable` is one stock draws on, and for it the preview
+   is stock's frame; a display stock draws on is unavailable for the open
+   repair only, never for another reason.

@@ -110,7 +110,9 @@ describe('odl-designer-panel', () => {
       { resubscribe: false },
     )
     const options = mounted.options!
-    expect(options.targets).toEqual([{ id: 'dev1', label: 'Kitchen', display: SPEC }])
+    expect(options.targets).toEqual([
+      { id: 'dev1', label: 'Kitchen', display: SPEC, details: { label: 'Open device' } },
+    ])
     expect(options.states).toMatchObject({ 'sun.sun': { state: 'above_horizon', name: 'Sun' } })
     expect(options.title).toBe('Visual Designer')
     expect(options.theme).toBe('dark')
@@ -227,23 +229,103 @@ describe('odl-designer-panel', () => {
     expect(panel.shadowRoot!.querySelector<HTMLElement>('.error')!.textContent).toContain("entry 'X' has no data")
   })
 
-  it('names a display that is not offered, and one with an open repair, and clears it again', async () => {
+  it('hands a display’s reason to the designer with the display, and shows no banner of its own for it', async () => {
     const hass = fakeHass(async () => DISPLAYS)
     const panel = await connect(hass)
-    const notice = panel.shadowRoot!.querySelector<HTMLElement>('.notice')!
-    expect(notice.hidden).toBe(true)
+    const reason = 'OpenDisplay is waiting for the display to answer and retries by itself.'
+    hass.emitDisplays({
+      displays: [
+        { id: 'dev1', label: 'Kitchen', display: SPEC, unavailable: 'OpenDisplay has a repair open for it.' },
+        { id: 'dev2', label: 'Hall', display: SPEC, unavailable: reason },
+      ],
+      www_dir: '/config/www',
+      error: null,
+    })
+    expect(mounted.handle!.setTargets.mock.lastCall?.[0]).toEqual([
+      {
+        id: 'dev1',
+        label: 'Kitchen',
+        display: SPEC,
+        details: { label: 'Open device' },
+        unavailable: { reason: 'OpenDisplay has a repair open for it.' },
+      },
+      { id: 'dev2', label: 'Hall', display: SPEC, details: { label: 'Open device' }, unavailable: { reason } },
+    ])
+    expect(panel.shadowRoot!.querySelector<HTMLElement>('.notice')!.hidden).toBe(true)
+    expect(panel.shadowRoot!.querySelector<HTMLElement>('.error')!.hidden).toBe(true)
+    expect(panel.shadowRoot!.textContent).not.toContain('waiting for the display')
+  })
+
+  it('refuses to send to a display that is unavailable and says so, and sends again once it is back', async () => {
+    const hass = fakeHass(async () => DISPLAYS)
+    const panel = await connect(hass)
+    const notified: string[] = []
+    panel.addEventListener('hass-notification', (event) => notified.push((event as CustomEvent).detail.message))
+    const action = (id: string) =>
+      mounted.handle!.setActions.mock.lastCall?.[0].find((a: { id: string }) => a.id === id)
+    mounted.options!.onTargetSelected!('dev1')
+    expect(action('send').disabledReason).toBeUndefined()
+
     hass.emitDisplays({
       ...DISPLAYS,
-      notes: [
-        { label: 'Hall', offered: false, reason: 'OpenDisplay is waiting for the display to answer' },
-        { label: 'Kitchen', offered: true, reason: 'OpenDisplay has a repair open for it' },
-      ],
+      displays: [{ id: 'dev1', label: 'Kitchen', display: SPEC, unavailable: 'OpenDisplay has a repair open for it.' }],
     })
-    expect(notice.hidden).toBe(false)
-    expect(notice.textContent).toContain('Hall is not offered here now: OpenDisplay is waiting for the display to answer.')
-    expect(notice.textContent).toContain('Kitchen: OpenDisplay has a repair open for it.')
-    hass.emitDisplays({ ...DISPLAYS, notes: [] })
-    expect(notice.hidden).toBe(true)
+    expect(action('send').disabledReason).toBe('This display is not available now')
+    // A send that is already on its way (the button was enabled when it was pressed).
+    mounted.options!.onAction!('send', PAYLOAD, CONTEXT)
+    await vi.waitFor(() => expect(notified).toHaveLength(1))
+    expect(notified).toEqual(['Send failed: This display is not available now'])
+    expect(hass.callService).not.toHaveBeenCalled()
+
+    hass.emitDisplays(DISPLAYS)
+    expect(action('send').disabledReason).toBeUndefined()
+    mounted.options!.onAction!('send', PAYLOAD, CONTEXT)
+    await vi.waitFor(() => expect(hass.callService).toHaveBeenCalledTimes(1))
+  })
+
+  it('asks for no preview of a display OpenDisplay has not set up, and points at the picker without the reason', async () => {
+    const hass = fakeHass(async () => ({
+      ...DISPLAYS,
+      displays: [
+        {
+          id: 'dev1',
+          label: 'Kitchen',
+          display: SPEC,
+          unavailable: 'OpenDisplay is waiting for the display to answer.',
+          set_up: false,
+        },
+      ],
+    }))
+    await connect(hass)
+    const preview = mounted.options!.renderPreview!(PAYLOAD, CONTEXT)
+    await expect(preview).rejects.toThrow(/^No display preview while this display is unavailable$/)
+    expect(hass.fetchWithAuth).not.toHaveBeenCalled()
+
+    hass.emitDisplays(DISPLAYS)
+    await expect(mounted.options!.renderPreview!(PAYLOAD, CONTEXT)).resolves.toBeInstanceOf(Blob)
+  })
+
+  it('still previews a display that is unavailable only for an open repair', async () => {
+    const hass = fakeHass(async () => ({
+      ...DISPLAYS,
+      displays: [{ id: 'dev1', label: 'Kitchen', display: SPEC, unavailable: 'OpenDisplay has a repair open for it.' }],
+    }))
+    await connect(hass)
+    await expect(mounted.options!.renderPreview!(PAYLOAD, CONTEXT)).resolves.toBeInstanceOf(Blob)
+    const [url, init] = hass.fetchWithAuth.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe(RENDER_URL)
+    expect(JSON.parse(String(init.body))).toMatchObject({ device_id: 'dev1' })
+  })
+
+  it('opens the selected display’s device page in a new tab, on this Home Assistant’s own origin', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const hass = fakeHass(async () => DISPLAYS)
+    await connect(hass)
+    mounted.options!.onTargetDetails!('dev1')
+    expect(open.mock.calls).toEqual([
+      [`${window.location.origin}/config/devices/device/dev1`, '_blank', 'noopener'],
+    ])
+    open.mockRestore()
   })
 
   it('subscribes again itself when Home Assistant’s connection comes back, and applies the new list', async () => {

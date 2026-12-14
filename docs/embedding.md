@@ -68,6 +68,9 @@ const handle = mount(document.getElementById('designer'), {
   onTargetSelected(targetId) {
     // user picked a display (or the virtual display: targetId === null)
   },
+  onTargetDetails(targetId) {
+    // optional: user asked for your details of the selected display — see below
+  },
   async renderPreview(payload, context) {
     // optional: render the payload yourself — see below
     return await yourBackend.dryRun(payload, context)
@@ -355,13 +358,63 @@ handle.setTargets([...targets, discoveredDisplay])   // appears in the picker, n
 - **"Virtual display" is the picker's name for unlocked.** Picking it is identical to clicking the lock open: the controls become editable and the design is no longer pinned to real hardware. The selection is *remembered* while unlocked — re-locking (or picking the display again) returns to it — so the picker reads "Virtual display" whenever the config is unlocked, and the display again once it is not.
 - **Re-pushable, and diffed.** Push the *whole* list again whenever your inventory changes; the designer compares it structurally and does nothing at all when it is unchanged. Pushed targets are copied and frozen on the way in (like [`actions`](#actions--onaction-issue-108), unlike [`states`](#states)), so mutate-and-repush works.
 - **Re-pushing from inside `onTargetSelected` is safe — it does not loop.** Reacting to a selection with `setTargets()` (or `setActions()`) is the intended pattern, and a push made from inside the callback arrives while that notification is still in flight: the designer **defers** it, applies it once the notification returns, and if you make several the **last one wins** (a push replaces the whole list, so the ones it superseded are never applied and never move the canvas on their way past). No recursion, no dropped push. What the designer cannot do is out-argue you: a host that answers every notification with a *different* display keeps being followed, one display per settle — that is your own intent, not a loop the designer creates.
-- **Removing the selected display keeps it** ("keep and mark stale"): the designer holds that display's last-known spec and lock state, marks the selection *unavailable* in the picker and says so in a visible hint. It never silently switches to another display and never unlocks — a design in progress does not silently start describing different hardware. Pushing the display back clears the marker; the remaining displays stay one pick away. The marker applies exactly while the missing display is the one in effect: unlocking to the virtual display puts the design on nothing in particular, so the picker just offers what you still have — until it is re-locked (which returns to the missing display's last-known values).
+- **Removing the selected display keeps it** ("keep and mark stale"; for a display you still know but cannot use now, declare it [`unavailable`](#unavailable-targets--unavailable) instead): the designer holds that display's last-known spec and lock state, marks the selection *unavailable* in the picker and says so in a visible hint. It never silently switches to another display and never unlocks — a design in progress does not silently start describing different hardware. Pushing the display back clears the marker; the remaining displays stay one pick away. The marker applies exactly while the missing display is the one in effect: unlocking to the virtual display puts the design on nothing in particular, so the picker just offers what you still have — until it is re-locked (which returns to the missing display's last-known values).
 - **A stale selection reports no target id.** The designer never hands you back an id that is absent from your own current list: the moment a push drops the selected display, `onTargetSelected(null)` fires once and `onAction`'s `context.targetId` is `undefined` — including after unlocking and re-locking onto it. What stays on screen is the *label*, marked unavailable; that is for the user, so they can see what the design is still shaped for. Pushing the display back reports its id again.
 - **`onTargetSelected` is optional** and fires only on change: a target id, or `null` for the virtual display (including when the user clicks the lock open, and when the selected display leaves your list). An adopted single display reports its id the same way — that is a change like any other. It is the channel to react to a selection — re-pushing `actions` with a `disabledReason: 'No display selected'`, for instance. A host that only needs the id when something happens can skip it and read `onAction`'s `context.targetId`, which carries the same value (`undefined` where this callback reports `null`).
 - **Register an `icon` if the panel can get narrow.** The designer's header collapses its action buttons to icon-only when the row no longer fits (ADR-016) — an action with an icon keeps its meaning as a tooltip, while an action registered with a label alone keeps its text, because a shared placeholder glyph would make two such buttons indistinguishable. A host that registers several label-only actions therefore keeps a wider header floor than one that supplies icons.
 
 - **Malformed lists throw** at the push that carries them (missing or duplicate `id`, missing `label`, missing `display`) and leave the designer untouched; a bad list passed to `mount()` throws before the container is touched. `id` and `label` are trimmed, so incidental padding never reaches the picker or the id echoed back.
 - **No targets, no picker.** A designer that is pushed no targets renders exactly the display-config area the standalone app does. Once a display has been adopted the picker stays — an emptied list leaves the "Virtual display" entry standing, because that control is how the user leaves the display they are on.
+
+#### Target details — `details` / `onTargetDetails`
+
+A target may declare that you have **more to show about it**: its own page in your application, a status dialog, anything. While the design is pinned to that target, the display-config header shows one icon button immediately left of the lock; activating it calls `onTargetDetails(targetId)`. What happens then is yours — the designer opens nothing and navigates nowhere.
+
+```js
+const handle = mount(el, {
+  targets: [
+    {
+      id: 'display.kitchen',
+      label: 'Kitchen tag',
+      display: { /* … */ },
+      details: { label: 'Open display page' }, // the button's name and tooltip, in your words
+    },
+    { id: 'display.office', label: 'Office display', display: { /* … */ } }, // no details, no button
+  ],
+  onTargetDetails(targetId) {
+    // Runs inside the user's click, so opening a window here is allowed.
+    window.open(yourPageFor(targetId), '_blank', 'noopener')
+  },
+})
+```
+
+- **`details.label` is required and is the only text**: it is the button's accessible name and its tooltip, shown as-is (trimmed). The designer has no word of its own for what a target is on your side. **Keep it short** (two or three words): the tooltip is one unwrapped line inside the sidebar, and a long one is cut off at the sidebar's edge.
+- **Shown only for the target the design is pinned to**, and only when that target's entry in your **current** list declares `details`. No button on the virtual display, while the display config is unlocked, for a target without `details`, or for a selection your list no longer offers — `onTargetDetails` therefore only ever receives an id you are offering right now. When there is no button it is not rendered at all; nothing is reserved for it. (The header row itself is the same for every host that has a lock, with or without `details`: the heading may wrap to a second line at the sidebar's narrowest once two buttons share the row. Only a designer without a lock — standalone, or no display adopted — has the bare heading.)
+- **`onTargetDetails` is required alongside any target that declares `details`**, at `mount()` and for a later `setTargets()`. It is fixed at mount (functions are not pushed), so a button registered without it could never do anything; both reject, like `actions` without `onAction`.
+- **Re-pushable like the rest of the target.** Adding, removing or relabeling `details` in a `setTargets()` push shows, hides or renames the button, and moves nothing else. A malformed one (`details` not an object, a missing or empty `label`) throws at the push that carries it.
+- **A callback, not a URL.** The designer does not take a link to open: where a target's details live, whether they open in place or beside the design, and whether leaving is safe for unsaved work are host decisions, and a host that shows a dialog has no URL to give.
+
+#### Unavailable targets — `unavailable`
+
+A display you know about but cannot act on right now — asleep, restarting, waiting for a repair — stays in your list, declared `unavailable` with your reason. Do not drop it from the list and do not explain it in a banner of your own: the designer has one place for this, the status box under its display picker.
+
+```js
+handle.setTargets([
+  {
+    id: 'display.kitchen',
+    label: 'Kitchen tag',
+    display: { /* … still what the display is */ },
+    unavailable: { reason: 'The display is restarting after an update. It comes back by itself.' },
+  },
+  officeDisplay,
+])
+```
+
+- **Still a target.** It is listed in the picker marked "(unavailable)", can be selected, and applies its `display` spec like any other — the design keeps the right size and palette while the display is away. A lone unavailable target is adopted like any lone target; listing an unavailable target next to a single available one makes the list a choice, so nothing is adopted — leave out what the user should not be offered at all. Its id is reported as usual (`onTargetSelected`, the `onAction` and `renderPreview` context), and a `details` button works: you declared it, so you are never handed an id you do not offer.
+- **The reason is shown while it is the selected display**, in the status box under the picker, as plain text exactly as you wrote it (trimmed). Write a full sentence that says what is wrong and what the user can do or expect; the designer adds nothing to it. Keep it to one or two sentences: the box sits in a narrow sidebar, wraps the text and does not scroll or shorten it. A non-selected unavailable target shows its mark in the picker and its reason once selected.
+- **Not acting on it is yours.** The designer does not disable anything: whether an action makes sense for an unavailable target is host knowledge (sending to it does not; copying a snippet for it may). Disable the actions that do not, with `disabledReason`, as for any other live state — a short one, the reason itself is already on screen.
+- **Re-pushable, and it moves nothing.** Adding, changing or removing `unavailable` in a `setTargets()` push changes the mark and the box and nothing else: not the canvas, not the lock, not the selection, and no `onTargetSelected` call. A malformed one (not an object, a missing or empty `reason`) throws at the push that carries it.
+- **How it relates to a display you drop.** A selected display that is simply *missing* from your list is the state the designer derives itself ("keep and mark stale", above): it cannot know why, so it says so generically — "Display no longer available — showing its last known display config — pick another display to switch" — and reports no target id. Prefer `unavailable` whenever you know the display still exists: the user then reads your reason instead of advice to switch away from a display that is about to come back. The two never show together; there is one box.
 
 #### What a display *is* — `display` (`HostDisplaySpec`)
 
@@ -500,6 +553,7 @@ handle.setActions(actions(false))   // Send is now disabled, with its reason
 handle.setActions([])               // no action buttons at all
 ```
 
+- **`context.targetId` is reported for an [unavailable target](#unavailable-targets--unavailable) too** — you still offer it. Not acting on an unavailable target is the host's job: disable the action with a `disabledReason`, and refuse in the handler for a click that was already on its way.
 - **`context.display`/`context.render` carry the live canvas and dither mode at that exact click** ([issue #105](https://github.com/schlomo/odl-drawcustom-designer/issues/105), WYSIWYG-send slice, maintainer ruling 2026-08-31) — the same [`HostDisplayGeometry`](#renderpreview-issue-109)/[`HostRenderOptions`](#renderpreview-issue-109) shapes `renderPreview`'s context carries, one type shared between both channels rather than two that happen to agree. **Both are always present, unlike `targetId`**: the designer always knows its own canvas size/rotation and dither setting, whereas it may genuinely be pinned to no display at all — so a host guards for a missing `targetId` and never for these two. Before this, a host had no seam field to read the designer's own dither control from at send time, and reaching for WYSIWYG send meant remembering the last `renderPreview` request's `render.dither` — sticky and invisible, wrong the moment the control changed with the preview off or unused (field evidence from the OpenDisplay HA integration's migration draft, issue #105 comment 2026-08-29). This slice carries `dither` only; the rest of the option set (background, ttl, …) is the remainder of issue #105.
 - **`context.variables` carries the designer's shared variables at that exact click** (maintainer ruling 2026-10-27), as a frozen `Readonly<Record<string, HostVariableValue>>`. The designer's preview resolved the Load Demo's `{{ 'red' if alert else 'white' }}` with the user's variables while Home Assistant, rendering the same payload without them, drew the circle white: variables never left the browser. A host **pre-renders every templated field with this map** before calling its service (the service itself is untouched). The map is exactly what the designer's own template evaluator registers as globals, built by the same helper:
   - **Values are typed, not the stored text** ([ADR-004](adr/ADR-004-template-evaluator-scope.md) typed variables, the same coercion mock attribute values get): `"false"` arrives as the boolean `false`, `"5"` as the number `5`, `"[1, 2]"` as a list, `"none"` or an empty value as `null`, anything else as the string itself — `HostVariableValue` is JSON-native throughout, so pass the map straight into your template engine. Had the raw text travelled, `alert = "false"` would be white in the designer (falsy boolean) and red on the display (truthy string).
@@ -844,6 +898,7 @@ Everything that would otherwise be an `embedded` conditional in the React shell 
 | `persistence` | IndexedDB writers | `null` — the host owns the payload; with the [`persistence`](#persistence) mount option, writers to that key's own IndexedDB store |
 | `actions` / `onAction` | absent — no action chrome | host-registered buttons |
 | `targets` / `onTargetSelected` | absent — no display picker | host-pushed displays in the picker |
+| `onTargetDetails` | absent — no details button | the handler for targets that declare `details` |
 | `renderPreview` | absent — no Display preview toggle | host-rendered preview when supplied |
 | `resolveAsset` | absent — local resolution only | host-supplied last tier when supplied |
 | `assetUploadsEnabled` | always `true` | `false` only when `hostOwnsAssets` is set |

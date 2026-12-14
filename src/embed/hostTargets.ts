@@ -1,4 +1,10 @@
-import type { HostDisplaySpec, HostTarget } from './types'
+import type {
+  HostDisplaySpec,
+  HostTarget,
+  HostTargetDetails,
+  HostTargetDetailsHandler,
+  HostTargetUnavailable,
+} from './types'
 
 /** Shared empty list: a targets-free designer allocates nothing per render. */
 export const NO_HOST_TARGETS: readonly HostTarget[] = Object.freeze([])
@@ -72,6 +78,30 @@ function copyDisplaySpec(value: unknown, where: string): HostDisplaySpec {
   return Object.freeze(copy)
 }
 
+/** Frozen copy of a target's `details` declaration; `undefined` when it has none. */
+function copyDetails(value: unknown, where: string): HostTargetDetails | undefined {
+  if (value === undefined) {
+    return undefined
+  }
+  if (value == null || typeof value !== 'object' || Array.isArray(value)) {
+    fail(`${where} needs details as an object (got ${JSON.stringify(value)})`)
+  }
+  const label = requireText((value as HostTargetDetails).label, 'details label', where)
+  return Object.freeze({ label })
+}
+
+/** Frozen copy of a target's `unavailable` declaration; `undefined` when it has none. */
+function copyUnavailable(value: unknown, where: string): HostTargetUnavailable | undefined {
+  if (value === undefined) {
+    return undefined
+  }
+  if (value == null || typeof value !== 'object' || Array.isArray(value)) {
+    fail(`${where} needs unavailable as an object (got ${JSON.stringify(value)})`)
+  }
+  const reason = requireText((value as HostTargetUnavailable).reason, 'unavailable reason', where)
+  return Object.freeze({ reason })
+}
+
 /**
  * Validate and copy a host-pushed target list (issue #106, ADR-018).
  *
@@ -106,14 +136,36 @@ export function normalizeHostTargets(targets: readonly HostTarget[]): readonly H
     seen.add(id)
 
     const where = `target ${JSON.stringify(id)}`
+    const details = copyDetails(target.details, where)
+    const unavailable = copyUnavailable(target.unavailable, where)
     return Object.freeze({
       id,
       label: requireText(target.label, 'label', where),
       display: copyDisplaySpec(target.display, where),
+      ...(details ? { details } : {}),
+      ...(unavailable ? { unavailable } : {}),
     })
   })
 
   return Object.freeze(normalized)
+}
+
+/**
+ * Reject targets that declare `details` no handler could ever open: the same
+ * contract `assertActionsAreHandled` holds for actions. `onTargetDetails` is
+ * fixed at mount, so the control would be painted and permanently inert.
+ */
+export function assertTargetDetailsAreHandled(
+  targets: readonly HostTarget[],
+  onTargetDetails: HostTargetDetailsHandler | undefined,
+  where: string,
+): void {
+  const declaring = targets.find((target) => target.details != null)
+  if (declaring && onTargetDetails == null) {
+    fail(
+      `${where} was given target ${JSON.stringify(declaring.id)} with details but no onTargetDetails handler — pass onTargetDetails to mount() (it is fixed there, so details declared without it can never open)`,
+    )
+  }
 }
 
 function arrayEqual(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
@@ -176,6 +228,8 @@ export function hostTargetsEqual(a: readonly HostTarget[], b: readonly HostTarge
     return (
       target.id === other.id &&
       target.label === other.label &&
+      target.details?.label === other.details?.label &&
+      target.unavailable?.reason === other.unavailable?.reason &&
       displaySpecEqual(target.display, other.display)
     )
   })

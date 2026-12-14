@@ -132,13 +132,18 @@ async def async_stock_problem(hass: HomeAssistant) -> StockProblem | None:
 def entries(hass: HomeAssistant) -> list[ConfigEntry]:
     """Return the stock config entry of every display, set up or not.
 
-    A discovery the user ignored is an entry too, but no display.
+    A discovery the user ignored is an entry too, but no display; an entry the
+    user disabled is a display they took out of use on purpose.
     """
-    return hass.config_entries.async_entries(STOCK_DOMAIN, include_ignore=False)
+    return hass.config_entries.async_entries(
+        STOCK_DOMAIN, include_ignore=False, include_disabled=False
+    )
 
 
-def not_offered_reason(entry: ConfigEntry) -> str | None:
-    """Return why the display of `entry` cannot be a target now; None when it is set up.
+def not_set_up_reason(entry: ConfigEntry) -> str | None:
+    """Return why the display of `entry` cannot be sent to now; None when it is set up.
+
+    Full sentences: the panel shows them as they are.
 
     Stock sets a display up by talking to it. After a firmware update or a
     repair it reloads the entry, and a display that is restarting, redrawing
@@ -147,23 +152,22 @@ def not_offered_reason(entry: ConfigEntry) -> str | None:
     """
     if entry.state is ConfigEntryState.LOADED:
         return None
-    if entry.disabled_by is not None:
-        return "it is disabled in Home Assistant"
     detail = f" ({entry.reason})" if entry.reason else ""
     if entry.state is ConfigEntryState.SETUP_RETRY:
         return (
             "OpenDisplay is waiting for the display to answer and retries by "
             f"itself{detail}. This is usual after a firmware update or a repair "
-            "and while a battery display sleeps; it is offered here as soon as "
-            "OpenDisplay has set it up"
+            "and while a battery display sleeps; it is available here as soon as "
+            "OpenDisplay has set it up."
         )
     if entry.state is ConfigEntryState.SETUP_IN_PROGRESS:
         return (
-            "OpenDisplay is setting it up; it is offered here as soon as that is done"
+            "OpenDisplay is setting it up; it is available here as soon as that is "
+            "done."
         )
     return (
         f"OpenDisplay has not set it up (state: {entry.state.value}){detail}; "
-        "see Settings > Devices & services > OpenDisplay"
+        "see Settings > Devices & services > OpenDisplay."
     )
 
 
@@ -281,10 +285,13 @@ def is_stock_device_event(hass: HomeAssistant, data: Mapping[str, Any]) -> bool:
 
 
 def entry_for_device(hass: HomeAssistant, device_id: str) -> ConfigEntry:
-    """Return the loaded stock entry behind a device id, as `drawcustom` resolves it."""
+    """Return the loaded stock entry behind a device id, as `drawcustom` resolves it.
+
+    What it raises is shown to the user as it is, so it names no device id.
+    """
     device = dr.async_get(hass).async_get(device_id)
     if device is None:
-        raise DisplayNotAvailable(f"unknown device_id: {device_id}")
+        raise DisplayNotAvailable("Home Assistant does not know this display")
     address = next(
         (value for kind, value in device.connections if kind == CONNECTION_BLUETOOTH),
         None,
@@ -294,8 +301,16 @@ def entry_for_device(hass: HomeAssistant, device_id: str) -> ConfigEntry:
         if address
         else None
     )
-    if entry is None or entry.state is not ConfigEntryState.LOADED:
+    if entry is None:
         raise DisplayNotAvailable(
-            f"device {device_id} is not a loaded OpenDisplay display"
+            f"'{_device_name(device)}' is not an OpenDisplay display"
+        )
+    if entry.state is not ConfigEntryState.LOADED:
+        raise DisplayNotAvailable(
+            f"OpenDisplay has not set up '{_device_name(device)}'"
         )
     return entry
+
+
+def _device_name(device: dr.DeviceEntry) -> str:
+    return device.name_by_user or device.name or "this device"

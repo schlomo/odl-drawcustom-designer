@@ -308,3 +308,70 @@ test('the exported PNG is the upright logical canvas (issue #139)', async ({ pag
   const bytes = await readFile(file!)
   expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([480, 800])
 })
+
+test('target details: the host-named button sits left of the lock, reports the click, and the header row never overflows', async ({
+  page,
+}) => {
+  // The demo's kitchen tag declares `details` (ADR-018, amendment 2026-12-13).
+  const details = page.getByRole('button', { name: 'Open display details' })
+  const lock = page.getByRole('button', { name: 'Unlock display config' })
+  await expect(details).toBeVisible()
+  const [detailsBox, lockBox] = [await details.boundingBox(), await lock.boundingBox()]
+  expect(detailsBox!.x + detailsBox!.width).toBeLessThanOrEqual(lockBox!.x)
+  // Same row: the two boxes overlap vertically (subpixel layout rules out equality).
+  expect(Math.abs(detailsBox!.y - lockBox!.y)).toBeLessThan(lockBox!.height / 2)
+
+  await details.click()
+  // Its own box: the selection log keeps saying which display is selected.
+  await expect(page.getByTestId('details-log')).toContainText('Details requested for: display.kitchen')
+  await expect(page.getByTestId('target-log')).toHaveText('Selected display: display.kitchen')
+
+  // At the sidebar's narrowest (its resize floor) the heading wraps; neither
+  // button is pushed out of the row, which jsdom cannot see.
+  const row = await details.evaluate(async (button) => {
+    const aside = button.closest('aside') as HTMLElement
+    aside.style.width = '200px'
+    await new Promise((resolve) => requestAnimationFrame(() => resolve(null)))
+    const header = button.closest('section')!.firstElementChild as HTMLElement
+    const edge = aside.getBoundingClientRect().right
+    return {
+      overflows: header.scrollWidth > header.clientWidth,
+      buttonsInside: [...header.querySelectorAll('button')].every(
+        (entry) => entry.getBoundingClientRect().right <= edge,
+      ),
+    }
+  })
+  expect(row).toEqual({ overflows: false, buttonsInside: true })
+
+  // No button on the virtual display, and no space kept for it.
+  await picker(page).selectOption({ label: 'Virtual display' })
+  await expect(details).toHaveCount(0)
+})
+
+test('an unavailable target stays selected, marked, with the host’s reason in the one box under the picker', async ({
+  page,
+}) => {
+  // The demo's offline switch declares the kitchen tag `unavailable` (ADR-018).
+  await page.getByRole('button', { name: 'Simulate display offline' }).click()
+
+  await expect.poll(() => selectedDisplay(page)).toBe('Kitchen tag (296×128 BWR) (unavailable)')
+  const boxes = page.locator('aside section').first().getByRole('status')
+  await expect(boxes).toHaveCount(1)
+  await expect(boxes).toHaveText('The kitchen tag is offline. It comes back by itself once it reconnects.')
+  // Still that display, still the host's to refuse: nothing moved.
+  expect(await paperSize(page)).toBe('296×128')
+  await expect(page.getByTestId('target-log')).toHaveText('Selected display: display.kitchen')
+
+  // The host refuses to send to the unavailable display, and only to it.
+  const send = page.getByRole('button', { name: 'Send to display' })
+  await expect(send).toBeDisabled()
+  await picker(page).selectOption({ label: 'Virtual display' })
+  await expect(send).toBeEnabled()
+  await picker(page).selectOption({ label: 'Kitchen tag (296×128 BWR) (unavailable)' })
+  await expect(send).toBeDisabled()
+
+  await page.getByRole('button', { name: 'Simulate display online' }).click()
+  await expect(send).toBeEnabled()
+  await expect.poll(() => selectedDisplay(page)).toBe('Kitchen tag (296×128 BWR)')
+  await expect(boxes).toHaveCount(0)
+})

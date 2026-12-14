@@ -2,9 +2,8 @@ import { lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from '
 import { join, posix, relative, sep } from 'node:path'
 import { crc32 } from 'node:zlib'
 import { deflateRaw } from 'pako'
-import { INTEGRATION_SOURCE, manifestVersion, OUTPUT_ROOT } from './assembleHaIntegration.ts'
+import { INTEGRATION_SOURCE, manifestVersionFromEnv, OUTPUT_ROOT } from './assembleHaIntegration.ts'
 import { writeChecksumFile } from './releaseChecksum.ts'
-import { resolveAppVersion } from './version.ts'
 
 /**
  * Zip the assembled Home Assistant integration (`dist-ha/custom_components/
@@ -138,7 +137,7 @@ export interface BuildIntegrationZipOptions {
   /** The assembled integration directory (its contents become the zip root). */
   integrationDir: string
   outDir: string
-  /** The manifest version the zip must carry: the release version without `v`. */
+  /** The manifest version the zip must carry: the release version without `v`, or a non-release build's. */
   version: string
 }
 
@@ -163,7 +162,7 @@ if (import.meta.main) {
   const { zipPath, checksumPath } = buildIntegrationZip({
     integrationDir: join(OUTPUT_ROOT, INTEGRATION_SOURCE),
     outDir: OUTPUT_ROOT,
-    version: manifestVersion(resolveAppVersion({ envVersion: process.env.APP_VERSION })),
+    version: manifestVersionFromEnv(process.env),
   })
   console.log(`Zipped the Home Assistant integration into ${zipPath}: ${readFileSync(checksumPath, 'utf8').trim()}`)
 }

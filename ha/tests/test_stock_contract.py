@@ -1,4 +1,4 @@
-"""The companion offers exactly the displays stock can draw on, and names the rest.
+"""The companion lists every stock display, and says why for each one stock cannot send to.
 
 Every stock entry here was written by the real pinned stock integration after
 talking to a simulated display (simulated_display.py): set up on firmware 2,
@@ -7,11 +7,12 @@ these tests writes `cached_state`.
 
 The contract, checked in each state a display goes through:
 
-- the companion's targets are the displays stock's `opendisplay.drawcustom`
-  dry run succeeds for, no more and no fewer;
-- for each, the companion's preview is the frame stock prepares, pixel for
-  pixel, and the colour scheme is stock's;
-- every other stock display is named in `notes` with a reason.
+- every display stock's `opendisplay.drawcustom` dry run succeeds for is a
+  target, and for each the companion's preview is the frame stock prepares,
+  pixel for pixel, and the colour scheme is stock's;
+- every other stock display is a target too, marked `unavailable` with a
+  reason: no stock display is missing and none is silently unusable;
+- a target without `unavailable` is one stock draws on.
 """
 
 from __future__ import annotations
@@ -47,6 +48,7 @@ from pytest_homeassistant.typing import (
 )
 
 from custom_components.odl_designer import stock
+from custom_components.odl_designer.websocket import OPEN_REPAIR_REASON
 
 from .displays import Panel, device_config as sleeping_device_config
 from .render_client import CORNER, TEXT, assert_same_image, render
@@ -187,16 +189,36 @@ async def _next(client: MockHAClientWebSocket) -> dict:
 
 
 async def _next_with(client: MockHAClientWebSocket, labels: list[str]) -> dict:
-    """Return the next event that lists `labels` and names no display as being set up."""
+    """Return the next event in which stock has set up exactly `labels`, none in progress."""
     async with asyncio.timeout(5):
         while True:
             event = await _next(client)
             setting_up = any(
-                "setting it up" in note["reason"] for note in event["notes"]
+                "setting it up" in reason for reason in _unavailable(event).values()
             )
-            listed = [target["label"] for target in event["displays"]]
-            if listed == labels and not setting_up:
+            set_up = [
+                target["label"]
+                for target in event["displays"]
+                if target.get("set_up", True)
+            ]
+            if set_up == labels and not setting_up:
                 return event
+
+
+def _unavailable(event: dict) -> dict[str, str]:
+    """Return the reason of every display that is listed as unavailable, by label."""
+    return {
+        target["label"]: target["unavailable"]
+        for target in event["displays"]
+        if "unavailable" in target
+    }
+
+
+def _available(event: dict) -> list[str]:
+    """Return the labels of the displays listed without a reason against them."""
+    return [
+        target["label"] for target in event["displays"] if "unavailable" not in target
+    ]
 
 
 async def _stock_can_draw(hass: HomeAssistant, device_id: str) -> bool:
@@ -229,7 +251,7 @@ async def _assert_contract(
     _, event = await _subscribe(hass, hass_ws_client)
     assert event["error"] is None
     targets = {target["id"]: target for target in event["displays"]}
-    not_offered = {note["label"] for note in event["notes"] if not note["offered"]}
+    unavailable = _unavailable(event)
     registry = dr.async_get(hass)
     client = await hass_client()
 
@@ -237,15 +259,17 @@ async def _assert_contract(
     for entry in hass.config_entries.async_entries("opendisplay"):
         (device,) = dr.async_entries_for_config_entry(registry, entry.entry_id)
         frames.clear()
+        assert device.id in targets, f"{device.name} is not listed: {event}"
         if not await _stock_can_draw(hass, device.id):
-            assert device.name in not_offered, (
-                f"{device.name} is not a target and nothing says why: {event}"
+            assert unavailable.get(device.name), (
+                f"stock cannot draw on {device.name} and nothing says why: {event}"
             )
             continue
         drawable.add(device.id)
-        assert device.id in targets, (
-            f"stock can draw on {device.name}, the companion does not offer it: {event}"
+        assert unavailable.get(device.name) in (None, OPEN_REPAIR_REASON), (
+            f"stock can draw on {device.name}, yet it is listed as unavailable"
         )
+        assert targets[device.id].get("set_up", True)
         stock_config = entry.runtime_data.device_config
         spec = targets[device.id]["display"]
         assert spec["colorScheme"] == stock_config.displays[0].color_scheme
@@ -258,7 +282,12 @@ async def _assert_contract(
             preview,
             preview_image(frames[-1], config=stock_config, rotate=Rotation.ROTATE_0),
         )
-    assert set(targets) == drawable
+    available = {
+        target["id"] for target in targets.values() if "unavailable" not in target
+    }
+    assert available <= drawable, (
+        "a display stock cannot draw on is listed as available"
+    )
     return event
 
 
@@ -285,16 +314,13 @@ async def test_a_display_stays_a_target_from_firmware_2_through_the_repair(
     entry = await _set_up_by_stock(hass, display)
     assert entry.state is ConfigEntryState.LOADED
     on_2 = await _assert_contract(hass, hass_client, hass_ws_client, stock_frames)
-    assert [target["label"] for target in on_2["displays"]] == [panel.name]
-    assert on_2["notes"] == []
+    assert _available(on_2) == [panel.name]
 
     await _move_to_firmware_3(hass, entry, display)
     before = await _assert_contract(hass, hass_client, hass_ws_client, stock_frames)
     assert [target["label"] for target in before["displays"]] == [panel.name]
     # Stock prepares a frame but refuses to send it: the user is told to repair.
-    (note,) = before["notes"]
-    assert (note["label"], note["offered"]) == (panel.name, True)
-    assert "Settings > Repairs" in note["reason"]
+    assert "Settings > Repairs" in _unavailable(before)[panel.name]
 
     await _confirm_repair(hass, hass_client, entry)
     await hass.async_block_till_done()
@@ -312,12 +338,11 @@ async def test_a_display_stays_a_target_from_firmware_2_through_the_repair(
             len(written.display_panels),
         ) == (3, 3, 2, 1)
     after = await _assert_contract(hass, hass_client, hass_ws_client, stock_frames)
-    assert [target["label"] for target in after["displays"]] == [panel.name]
-    assert after["notes"] == []
+    assert _available(after) == [panel.name]
     assert _has_mode_select(hass, entry) is (panel is not BWR_WITHOUT_MODES)
 
 
-async def test_a_display_that_does_not_answer_after_its_repair_is_named_not_dropped(
+async def test_a_display_that_does_not_answer_after_its_repair_is_listed_as_unavailable(
     hass: HomeAssistant,
     hass_client: ClientSessionGenerator,
     hass_ws_client: WebSocketGenerator,
@@ -354,11 +379,10 @@ async def test_a_display_that_does_not_answer_after_its_repair_is_named_not_drop
 
     waiting = await _assert_contract(hass, hass_client, hass_ws_client, stock_frames)
     assert told == waiting
-    assert [target["label"] for target in waiting["displays"]] == ["Steady"]
-    (note,) = waiting["notes"]
-    assert (note["label"], note["offered"]) == ("Repaired", False)
-    assert "waiting for the display to answer" in note["reason"]
-    assert "offered here as soon as" in note["reason"]
+    assert [target["label"] for target in waiting["displays"]] == ["Repaired", "Steady"]
+    assert list(_unavailable(waiting)) == ["Repaired"]
+    assert "waiting for the display to answer" in _unavailable(waiting)["Repaired"]
+    assert "available here as soon as" in _unavailable(waiting)["Repaired"]
 
     repaired.answers = True
     async_fire_time_changed(hass, dt_util.utcnow() + PAST_ANY_SETUP_RETRY)
@@ -366,12 +390,11 @@ async def test_a_display_that_does_not_answer_after_its_repair_is_named_not_drop
     assert entry.state is ConfigEntryState.LOADED
     told = await _next_with(panel_client, ["Repaired", "Steady"])
     back = await _assert_contract(hass, hass_client, hass_ws_client, stock_frames)
-    assert [target["label"] for target in back["displays"]] == ["Repaired", "Steady"]
-    assert back["notes"] == []
+    assert _available(back) == ["Repaired", "Steady"]
     assert told == back
 
 
-async def test_a_display_gone_after_its_firmware_update_is_named_until_it_is_heard_again(
+async def test_a_display_gone_after_its_firmware_update_is_unavailable_until_it_is_heard_again(
     hass: HomeAssistant,
     hass_client: ClientSessionGenerator,
     hass_ws_client: WebSocketGenerator,
@@ -398,13 +421,11 @@ async def test_a_display_gone_after_its_firmware_update_is_named_until_it_is_hea
     told = await _next_with(panel_client, [])
 
     event = await _assert_contract(hass, hass_client, hass_ws_client, stock_frames)
-    assert event["displays"] == []
-    assert [(note["label"], note["offered"]) for note in event["notes"]] == [
-        ("Updating", False)
-    ]
+    assert _available(event) == []
+    assert list(_unavailable(event)) == ["Updating"]
     assert told == event
     # What stock cached is still the firmware 2 config: readable, but stock
-    # sends nothing to an entry it has not set up, so it is not offered.
+    # sends nothing to an entry it has not set up, so it is unavailable.
     assert stock.display_config(entry).displays[0].pixel_width == 200
 
     display.answers = True
@@ -415,6 +436,6 @@ async def test_a_display_gone_after_its_firmware_update_is_named_until_it_is_hea
     told = await _next_with(panel_client, ["Updating"])
     back = await _assert_contract(hass, hass_client, hass_ws_client, stock_frames)
     assert told == back
-    assert [(note["label"], note["offered"]) for note in back["notes"]] == [
-        ("Updating", True)
-    ], "the open repair is named beside the offered display"
+    assert "Settings > Repairs" in _unavailable(back)["Updating"], (
+        "the open repair is the reason the display is still not sendable"
+    )

@@ -2486,6 +2486,8 @@ export function useProjectState(
     selectDisplayTarget,
     /** The target the design is pinned to right now (null = virtual display). */
     activeTargetId,
+    /** What the host declared it can show about that target, if anything. */
+    activeTargetDetails: findHostTarget(hostTargets, activeTargetId)?.details ?? null,
     /**
      * The same value read live from refs, for event callbacks that must see
      * what the current dispatch just committed (`onAction`'s context).

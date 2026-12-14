@@ -16,7 +16,7 @@ import { createEmbeddedHost } from './embeddedHost'
 import { hostSuppliedTheme, type DesignerHost } from './host'
 import { assertActionsAreHandled, normalizeHostActions } from './hostActions'
 import { assertHostStates } from './hostContract'
-import { normalizeHostTargets } from './hostTargets'
+import { assertTargetDetailsAreHandled, normalizeHostTargets } from './hostTargets'
 import type {
   DesignerStatus,
   EmbedTheme,
@@ -472,10 +472,12 @@ export function mountDesigner(container: HTMLElement, host: DesignerHost): Mount
     setTargets(targets) {
       assertMounted()
       // Validated before queueing, same reason as `setActions()` above: a
-      // queued push cannot report its own failure to the host later. No
-      // handler requirement here — `onTargetSelected` is optional, and a
-      // selection still reaches the host through `onAction`'s context.
+      // queued push cannot report its own failure to the host later.
+      // `onTargetSelected` is optional (a selection still reaches the host
+      // through `onAction`'s context); `onTargetDetails` is required by any
+      // target that declares `details`, as `onAction` is by actions.
       const normalized = normalizeHostTargets(targets)
+      assertTargetDetailsAreHandled(normalized, host.onTargetDetails, 'setTargets()')
       push('targets', (pushTarget) => pushTarget.applyTargets(normalized))
     },
     setTheme(nextTheme) {
