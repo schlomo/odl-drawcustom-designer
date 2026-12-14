@@ -534,7 +534,50 @@ export declare interface HostTarget {
      * host declared, that is what the designer resolved it to.
      */
     display: HostDisplaySpec;
+    /**
+     * Declares that the host has more to show about this target
+     * ({@link HostTargetDetails}). While the design is pinned to it, the
+     * display-config header offers one icon button that reports the target's id
+     * through {@link MountOptions.onTargetDetails}. Absent: no button. A target
+     * that declares it needs that handler, or the push is rejected.
+     */
+    details?: HostTargetDetails;
+    /**
+     * Declares that the host knows this target but cannot act on it right now
+     * ({@link HostTargetUnavailable}), with the reason. The target stays in the
+     * picker, marked, and can be selected like any other — it is still that
+     * display, so its `display` spec applies. While it is the selected one, the
+     * reason is shown in the status box under the picker. Nothing else changes:
+     * its id is reported as usual, and refusing to act on it is the host's own
+     * (an action's `disabledReason`). Absent: the target is available.
+     */
+    unavailable?: HostTargetUnavailable;
 }
+
+/**
+ * A target's link to whatever the host can show about it (ADR-018 targets
+ * seam). The designer knows neither what that is nor where it opens: it
+ * paints the control and reports the click; the host navigates.
+ */
+export declare interface HostTargetDetails {
+    /**
+     * The control's accessible name and tooltip, shown as-is (surrounding
+     * whitespace trimmed). The host's words: the designer has none of its own
+     * for what a target is on the host's side.
+     */
+    label: string;
+}
+
+/**
+ * Called when the user asks for the details of the target the design is
+ * pinned to — always an id from the host's current `targets` list whose entry
+ * declares {@link HostTarget.details}. The host decides what happens: its own
+ * navigation, a new browser tab, a dialog. Runs inside the user's click, so a
+ * handler may open a window.
+ *
+ * A stable closure fixed at mount: ADR-018 pushes data, never functions.
+ */
+export declare type HostTargetDetailsHandler = (targetId: string) => void;
 
 /**
  * Called when the effective display target changes (issue #106).
@@ -549,6 +592,21 @@ export declare interface HostTarget {
  * A stable closure fixed at mount: ADR-018 pushes data, never functions.
  */
 export declare type HostTargetSelectedHandler = (targetId: string | null) => void;
+
+/**
+ * Why the host cannot act on a target it still lists (ADR-018 targets seam):
+ * a display that is asleep, restarting, waiting for a repair. This is the
+ * host's knowledge; a selected target that is simply missing from the list is
+ * the state the designer derives itself and words generically.
+ */
+export declare interface HostTargetUnavailable {
+    /**
+     * Shown as-is (surrounding whitespace trimmed), as plain text, in the
+     * status box under the picker: a full sentence in the host's words, saying
+     * what is wrong and, where it helps, what the user can do or expect.
+     */
+    reason: string;
+}
 
 /**
  * One shared variable's value as the designer's own template preview injects
@@ -785,6 +843,13 @@ export declare interface MountOptions {
      * `disabledReason: 'No display selected'`, say — want this.
      */
     onTargetSelected?: HostTargetSelectedHandler;
+    /**
+     * Called when the user activates the details control of the selected target
+     * ({@link HostTarget.details}). Required alongside any target that declares
+     * `details`, at mount time or through a later `setTargets()` — it is fixed
+     * here, so a control registered without it could never do anything.
+     */
+    onTargetDetails?: HostTargetDetailsHandler;
     /**
      * Host-side render of the current payload (issue #109). Supplying one is
      * what makes the designer offer its **Display preview** toggle at all — no
